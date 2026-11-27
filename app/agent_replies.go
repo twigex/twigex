@@ -22,9 +22,14 @@ import (
 const (
 	agentMessageMaxLength   = 20000
 	agentThreadTitleLength  = 80
+	agentThreadTitleMax     = 255
 	agentMessagePageSize    = 50
 	agentSaveTimeoutSeconds = 30
+	agentCharactersPerToken = 4
+	agentHistoryTokenShare  = 4
 )
+
+const agentHistoryTrimmedNote = "Older messages of this conversation were left out to save space. If the user refers to something you cannot see, say so and ask them to repeat it."
 
 type agentReplyRegistry struct {
 	mu      sync.Mutex
@@ -70,15 +75,15 @@ func (r *agentReplyRegistry) finish(threadID string) {
 	delete(r.running, threadID)
 }
 
-func (a *App) GetAgentThreads(ctx context.Context, user model.User) ([]model.AgentThread, *model.AppError) {
-	if !a.agentsEnabled() {
+func (a *App) GetAgentThreads(ctx context.Context, user model.User, archived bool) ([]model.AgentThread, *model.AppError) {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	threads, err := a.Store.Agents.GetThreadsForUser(ctx, user.ID, agentThreadListLimit)
+	threads, err := a.Store.Agents.GetThreadsForUser(ctx, user.ID, archived, agentThreadListLimit)
 	if err != nil {
 		tlog.Errorw("Failed to get agent threads", "user_id", user.ID, "error", err)
 		return nil, model.NewAppError("agents.get_failed", http.StatusInternalServerError)
@@ -88,7 +93,7 @@ func (a *App) GetAgentThreads(ctx context.Context, user model.User) ([]model.Age
 }
 
 func (a *App) GetAgentThreadMessages(ctx context.Context, user model.User, threadID string, beforePosition int) (*model.AgentThreadMessages, *model.AppError) {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 
@@ -107,6 +112,10 @@ func (a *App) GetAgentThreadMessages(ctx context.Context, user model.User, threa
 	}
 
 	hasOlder := len(messages) > 0 && messages[0].Position > 0
+
+	for index := range messages {
+		messages[index].Outcome = agentToolCallOutcome(messages[index])
+	}
 
 	result := model.AgentThreadMessages{
 		Thread:    *thread,
@@ -131,7 +140,7 @@ func (a *App) GetAgentThreadMessages(ctx context.Context, user model.User, threa
 }
 
 func (a *App) CreateAgentThread(ctx context.Context, user model.User, input model.AgentThreadInput) (*model.AgentThread, *model.AppError) {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 
@@ -170,6 +179,7 @@ func (a *App) CreateAgentThread(ctx context.Context, user model.User, input mode
 
 	_, appErr = a.startAgentReply(ctx, user, thread, text)
 	if appErr != nil {
+		a.deleteUnstartedAgentThread(thread.ID)
 		return nil, appErr
 	}
 
@@ -178,8 +188,19 @@ func (a *App) CreateAgentThread(ctx context.Context, user model.User, input mode
 	return &thread, nil
 }
 
+// A thread whose first reply could not start would only sit empty in the list.
+func (a *App) deleteUnstartedAgentThread(threadID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), agentSaveTimeoutSeconds*time.Second)
+	defer cancel()
+
+	err := a.Store.Agents.DeleteThread(ctx, threadID)
+	if err != nil {
+		tlog.Errorw("Failed to delete agent thread", "thread_id", threadID, "error", err)
+	}
+}
+
 func (a *App) SendAgentMessage(ctx context.Context, user model.User, threadID string, input model.AgentMessageInput) (*model.AgentMessage, *model.AppError) {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 
@@ -202,7 +223,7 @@ func (a *App) SendAgentMessage(ctx context.Context, user model.User, threadID st
 }
 
 func (a *App) StopAgentReply(ctx context.Context, user model.User, threadID string) *model.AppError {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 
@@ -217,6 +238,142 @@ func (a *App) StopAgentReply(ctx context.Context, user model.User, threadID stri
 	a.agentReplies.stop(threadID)
 
 	return nil
+}
+
+// Deleting is refused while a reply or a decision is running, because that
+// would save into the deleted conversation; the user can stop the reply first.
+func (a *App) DeleteAgentThread(ctx context.Context, user model.User, threadID string) *model.AppError {
+	if !a.canUseAgents(user) {
+		return model.NewAppError("agents.disabled", http.StatusNotFound)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	_, appErr := a.getOwnAgentThread(ctx, user, threadID)
+	if appErr != nil {
+		return appErr
+	}
+
+	started := a.agentReplies.start(threadID, func() {})
+	if !started {
+		return model.NewAppError("agents.reply_in_progress", http.StatusConflict)
+	}
+	defer a.agentReplies.finish(threadID)
+
+	err := a.Store.Agents.DeleteThread(ctx, threadID)
+	if err != nil {
+		tlog.Errorw("Failed to delete agent thread", "thread_id", threadID, "error", err)
+		return model.NewAppError("agents.delete_failed", http.StatusInternalServerError)
+	}
+
+	a.sendAgentEvent(user.ID, model.AgentEventThreadDeleted, map[string]any{
+		"thread_id": threadID,
+	})
+
+	return nil
+}
+
+func (a *App) RenameAgentThread(ctx context.Context, user model.User, threadID string, title string) (*model.AgentThread, *model.AppError) {
+	if !a.canUseAgents(user) {
+		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
+	}
+
+	title = strings.TrimSpace(title)
+
+	if title == "" || utf8.RuneCountInString(title) > agentThreadTitleMax {
+		return nil, model.NewAppError("agents.invalid_thread_title", http.StatusBadRequest)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	thread, appErr := a.getOwnAgentThread(ctx, user, threadID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	err := a.Store.Agents.RenameThread(ctx, threadID, title)
+	if err != nil {
+		tlog.Errorw("Failed to rename agent thread", "thread_id", threadID, "error", err)
+		return nil, model.NewAppError("agents.save_failed", http.StatusInternalServerError)
+	}
+
+	thread.Title = title
+
+	a.sendAgentThreadChanged(user, *thread)
+
+	return thread, nil
+}
+
+// The user's other tabs and devices move the thread to its new place too.
+func (a *App) sendAgentThreadChanged(user model.User, thread model.AgentThread) {
+	a.sendAgentEvent(user.ID, model.AgentEventThreadChanged, map[string]any{
+		"thread": thread,
+	})
+}
+
+// refuseArchivedAgentThread reads the thread again once its reply guard is
+// held: it may have been archived after it was first read, and archiving
+// takes the same guard, so it cannot happen any more until the guard is let go.
+func (a *App) refuseArchivedAgentThread(ctx context.Context, threadID string) *model.AppError {
+	thread, err := a.Store.Agents.GetThread(ctx, threadID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.NewAppError("agents.thread_not_found", http.StatusNotFound)
+	}
+
+	if err != nil {
+		tlog.Errorw("Failed to get agent thread", "thread_id", threadID, "error", err)
+		return model.NewAppError("agents.get_failed", http.StatusInternalServerError)
+	}
+
+	if thread.ArchivedAt != 0 {
+		return model.NewAppError("agents.thread_archived", http.StatusConflict)
+	}
+
+	return nil
+}
+
+func (a *App) ArchiveAgentThread(ctx context.Context, user model.User, threadID string) (*model.AgentThread, *model.AppError) {
+	return a.setAgentThreadArchivedAt(ctx, user, threadID, time.Now().Unix())
+}
+
+func (a *App) UnarchiveAgentThread(ctx context.Context, user model.User, threadID string) (*model.AgentThread, *model.AppError) {
+	return a.setAgentThreadArchivedAt(ctx, user, threadID, 0)
+}
+
+func (a *App) setAgentThreadArchivedAt(ctx context.Context, user model.User, threadID string, archivedAt int64) (*model.AgentThread, *model.AppError) {
+	if !a.canUseAgents(user) {
+		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	thread, appErr := a.getOwnAgentThread(ctx, user, threadID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	// A reply being written would go on in an archived thread, and none may
+	// start while the change is saved.
+	started := a.agentReplies.start(threadID, func() {})
+	if !started {
+		return nil, model.NewAppError("agents.reply_in_progress", http.StatusConflict)
+	}
+	defer a.agentReplies.finish(threadID)
+
+	err := a.Store.Agents.SetThreadArchivedAt(ctx, threadID, archivedAt)
+	if err != nil {
+		tlog.Errorw("Failed to archive or unarchive agent thread", "thread_id", threadID, "error", err)
+		return nil, model.NewAppError("agents.save_failed", http.StatusInternalServerError)
+	}
+
+	thread.ArchivedAt = archivedAt
+
+	a.sendAgentThreadChanged(user, *thread)
+
+	return thread, nil
 }
 
 // MarkInterruptedAgentReplies runs at startup. A reply that was being written
@@ -271,7 +428,20 @@ func (a *App) startAgentReply(ctx context.Context, user model.User, thread model
 		return nil, model.NewAppError("agents.reply_in_progress", http.StatusConflict)
 	}
 
-	userMessage, history, err := a.saveUserMessage(dbCtx, thread.ID, text)
+	appErr = a.refuseArchivedAgentThread(dbCtx, thread.ID)
+	if appErr != nil {
+		a.agentReplies.finish(thread.ID)
+		cancelReply()
+		return nil, appErr
+	}
+
+	userMessage, history, err := a.saveUserMessage(dbCtx, thread, text)
+	if errors.Is(err, sql.ErrNoRows) {
+		a.agentReplies.finish(thread.ID)
+		cancelReply()
+		return nil, model.NewAppError("agents.thread_not_found", http.StatusNotFound)
+	}
+
 	if err != nil {
 		a.agentReplies.finish(thread.ID)
 		cancelReply()
@@ -292,13 +462,15 @@ func (a *App) startAgentReply(ctx context.Context, user model.User, thread model
 	return userMessage, nil
 }
 
-func (a *App) saveUserMessage(ctx context.Context, threadID string, text string) (*model.AgentMessage, []model.AgentMessage, error) {
+func (a *App) saveUserMessage(ctx context.Context, thread model.AgentThread, text string) (*model.AgentMessage, []model.AgentMessage, error) {
+	threadID := thread.ID
+
 	history, err := a.Store.Agents.GetMessages(ctx, threadID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	newMessages := skippedToolCallAnswers(threadID, waitingToolCalls(history))
+	newMessages := skippedToolCallAnswers(threadID, waitingToolCalls(history), thread.ReplyStatus)
 	now := time.Now().Unix()
 
 	message := model.AgentMessage{
@@ -316,12 +488,12 @@ func (a *App) saveUserMessage(ctx context.Context, threadID string, text string)
 		return nil, nil, err
 	}
 
-	err = a.Store.Agents.SetThreadReplyStatus(ctx, threadID, model.AgentReplyWriting, now)
+	history, err = a.Store.Agents.GetMessages(ctx, threadID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	history, err = a.Store.Agents.GetMessages(ctx, threadID)
+	err = a.Store.Agents.SetThreadReplyStatus(ctx, threadID, model.AgentReplyWriting, now)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -375,11 +547,42 @@ func (a *App) writeAgentReply(ctx context.Context, cancel context.CancelFunc, jo
 	reason := ""
 
 	if err != nil {
-		status, reason = agentReplyFailure(ctx, err)
+		status, reason = a.agentReplyFailure(ctx, err)
 		tlog.Infow("Agent reply ended early", "thread_id", job.thread.ID, "reason", reason, "error", err)
 	}
 
+	if err == nil && saveErr != nil {
+		status = model.AgentReplyFailed
+		reason = "error"
+	}
+
 	a.endAgentReply(saveCtx, job, status, reason, release)
+}
+
+// agentReplyLimits uses the agent's own limits where they are lower than the
+// admin's, which an admin may have lowered since the agent was saved. Limits
+// set through environment variables are not checked when read, so all of
+// them are kept within the ranges the settings page allows.
+func agentReplyLimits(settings model.AgentSettings, own model.AgentLimits) agents.Limits {
+	steps := agentStepsRange.clamp(agentLowerLimit(own.MaxSteps, *settings.MaxStepsPerReply))
+	tokens := agentTokensRange.clamp(agentLowerLimit(own.MaxTokens, *settings.MaxTokensPerReply))
+	seconds := agentTimeoutRange.clamp(agentLowerLimit(own.TimeoutSeconds, *settings.ReplyTimeoutSeconds))
+
+	limits := agents.Limits{
+		MaxSteps:  steps,
+		MaxTokens: int64(tokens),
+		Timeout:   time.Duration(seconds) * time.Second,
+	}
+
+	return limits
+}
+
+func agentLowerLimit(own int, admin int) int {
+	if own > 0 && own < admin {
+		return own
+	}
+
+	return admin
 }
 
 func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.ReplyResult, error) {
@@ -388,22 +591,28 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 		return agents.ReplyResult{}, err
 	}
 
-	settings := a.ConfigStore.Config.AgentSettings
+	limits := agentReplyLimits(a.ConfigStore.Config.AgentSettings, job.agent.Limits)
 
-	limits := agents.Limits{
-		MaxSteps:  *settings.MaxStepsPerReply,
-		MaxTokens: int64(*settings.MaxTokensPerReply),
-		Timeout:   time.Duration(*settings.ReplyTimeoutSeconds) * time.Second,
+	// Every step sends the history again, so it may use only a share of the
+	// tokens one reply is allowed.
+	historyTokens := int(limits.MaxTokens) / agentHistoryTokenShare
+	historyCharacters := historyTokens * agentCharactersPerToken
+
+	history, trimmed := agents.TrimHistory(agentHistory(job.history), historyCharacters)
+
+	instructions := job.agent.Instructions
+	if trimmed {
+		instructions = strings.TrimSpace(instructions + "\n\n" + agentHistoryTrimmedNote)
 	}
 
-	instructions := strings.TrimSpace(job.agent.Instructions + "\n\n" + agentCurrentTimeNote(job.user, time.Now()))
+	instructions = strings.TrimSpace(instructions + "\n\n" + agentCurrentTimeNote(job.user, time.Now()))
 
 	request := agents.ReplyRequest{
 		User:         job.user,
 		Provider:     provider,
 		Model:        job.agent.Model,
 		Instructions: instructions,
-		History:      agentHistory(job.history),
+		History:      history,
 		Tools:        a.agentToolsFor(job.agent.ToolOverrides),
 		Limits:       agentLimitsLeft(limits, job.history),
 
@@ -484,7 +693,12 @@ func (a *App) sendAgentEvent(userID string, eventName string, data map[string]an
 	hub.send(message, onlyThisUser)
 }
 
-func agentReplyFailure(ctx context.Context, err error) (string, string) {
+func (a *App) agentReplyFailure(ctx context.Context, err error) (string, string) {
+	// The server shutting down cancels every reply, the same as Stop does.
+	if a.lifetimeContext().Err() != nil {
+		return model.AgentReplyInterrupted, ""
+	}
+
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return model.AgentReplyStopped, "stopped"
 	}
@@ -499,6 +713,15 @@ func agentReplyFailure(ctx context.Context, err error) (string, string) {
 
 	if errors.Is(err, agents.ErrTokenLimit) {
 		return model.AgentReplyFailed, "token_limit"
+	}
+
+	if errors.Is(err, agents.ErrAnswerCut) {
+		return model.AgentReplyFailed, "answer_cut"
+	}
+
+	var providerErr *agents.ProviderError
+	if errors.As(err, &providerErr) {
+		return model.AgentReplyFailed, string(providerErr.Problem)
 	}
 
 	return model.AgentReplyFailed, "error"

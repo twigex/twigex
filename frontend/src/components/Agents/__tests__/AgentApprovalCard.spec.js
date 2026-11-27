@@ -126,6 +126,39 @@ describe("AgentApprovalCard", () => {
         expect(buttons[1].attributes("disabled")).toBeDefined();
     });
 
+    it("lets the user move between several requests", async () => {
+        const wrapper = mount(AgentApprovalCard, {
+            props: {
+                approval: approval([]),
+                position: 1,
+                total: 3,
+            },
+        });
+
+        const previous = wrapper.find('button[aria-label="Previous request"]');
+        const next = wrapper.find('button[aria-label="Next request"]');
+
+        expect(wrapper.text()).toContain("1 of 3");
+        expect(wrapper.text()).not.toContain("Needs approval");
+        expect(previous.attributes("disabled")).toBeDefined();
+        expect(next.attributes("disabled")).toBeUndefined();
+
+        await next.trigger("click");
+
+        expect(wrapper.emitted("next")).toHaveLength(1);
+        expect(wrapper.text()).toContain("Approve all (3)");
+    });
+
+    it("shows no pager for a single request", () => {
+        const wrapper = mount(AgentApprovalCard, {
+            props: { approval: approval([]) },
+        });
+
+        expect(wrapper.text()).toContain("Needs approval");
+        expect(wrapper.find('button[aria-label="Next request"]').exists()).toBe(false);
+        expect(wrapper.text()).not.toContain("Approve all");
+    });
+
     it("shows unassigning a task in words", () => {
         const wrapper = mount(AgentApprovalCard, {
             props: {

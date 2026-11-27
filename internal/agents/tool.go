@@ -26,21 +26,6 @@ type ToolDefinition struct {
 	InputSchema map[string]any
 }
 
-func (d ToolDefinition) inputFieldNames() map[string]bool {
-	names := map[string]bool{}
-
-	properties, ok := d.InputSchema["properties"].(map[string]any)
-	if !ok {
-		return names
-	}
-
-	for name := range properties {
-		names[name] = true
-	}
-
-	return names
-}
-
 func checkToolInput(definition ToolDefinition, inputJSON string) error {
 	if inputJSON == "" {
 		return nil
@@ -53,11 +38,50 @@ func checkToolInput(definition ToolDefinition, inputJSON string) error {
 		return errors.New("tool input must be a JSON object")
 	}
 
-	allowedNames := definition.inputFieldNames()
+	return checkInputObject(definition.InputSchema, input, "")
+}
 
-	for name := range input {
-		if !allowedNames[name] {
-			return fmt.Errorf("unknown input field: %s", name)
+// checkInputObject refuses a key the schema does not name, at every level.
+// Tools decode their input ignoring the case of keys, so a filter holding both
+// "field" and "Field" would run with one while the approval card shows the
+// other.
+func checkInputObject(schema map[string]any, input map[string]any, path string) error {
+	properties, _ := schema["properties"].(map[string]any)
+
+	for name, value := range input {
+		propertySchema, known := properties[name].(map[string]any)
+		if !known {
+			return fmt.Errorf("unknown input field: %s%s", path, name)
+		}
+
+		err := checkInputValue(propertySchema, value, path+name)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func checkInputValue(schema map[string]any, value any, path string) error {
+	switch typed := value.(type) {
+	case map[string]any:
+		_, hasProperties := schema["properties"]
+		if hasProperties {
+			return checkInputObject(schema, typed, path+".")
+		}
+
+	case []any:
+		itemSchema, hasItems := schema["items"].(map[string]any)
+		if !hasItems {
+			return nil
+		}
+
+		for index, item := range typed {
+			err := checkInputValue(itemSchema, item, fmt.Sprintf("%s[%d]", path, index))
+			if err != nil {
+				return err
+			}
 		}
 	}
 

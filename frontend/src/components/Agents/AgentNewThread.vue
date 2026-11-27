@@ -15,36 +15,42 @@ SPDX-License-Identifier: AGPL-3.0-only
         <div class="min-h-0 flex-1 overflow-y-auto bg-white">
             <div class="flex min-h-full flex-col justify-end">
                 <AgentConversationStart :agent-name="selectedAgentName">
-                    <div v-if="agents.length" class="mt-6 flex w-full max-w-sm items-end gap-x-2">
+                    <div
+                        v-if="usableAgents.length"
+                        class="mt-6 flex w-full max-w-sm items-end gap-x-2"
+                    >
                         <BaseSelect
                             v-model="selectedAgentId"
                             class="flex-1 text-left"
                             :label="t('agents.new_thread.agent')"
                             :options="agentOptions"
                         />
-                        <button
-                            type="button"
+                        <BaseButton
+                            v-if="canCreateAgents"
+                            variant="secondary"
+                            class="shrink-0"
+                            :prepend-icon="PlusIcon"
                             :title="t('agents.new_thread.create_agent')"
                             :aria-label="t('agents.new_thread.create_agent')"
-                            class="flex size-9 shrink-0 items-center justify-center rounded-md text-gray-400 ring-1 ring-inset ring-gray-300 hover:bg-gray-50 hover:text-indigo-600"
                             @click="editDialogOpen = true"
-                        >
-                            <PlusIcon class="size-5" aria-hidden="true" />
-                        </button>
+                        />
                     </div>
+
+                    <p v-else-if="!canCreateAgents" class="mt-2 max-w-sm text-sm text-gray-500">
+                        {{ t("agents.new_thread.no_agents_available") }}
+                    </p>
 
                     <template v-else>
                         <p class="mt-2 max-w-sm text-sm text-gray-500">
                             {{ t("agents.new_thread.no_agents") }}
                         </p>
-                        <button
-                            type="button"
-                            class="mt-6 inline-flex items-center gap-x-1.5 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                        <BaseButton
+                            class="mt-6"
+                            :prepend-icon="PlusIcon"
                             @click="editDialogOpen = true"
                         >
-                            <PlusIcon class="-ml-0.5 size-5" aria-hidden="true" />
                             {{ t("agents.new_thread.create_agent") }}
-                        </button>
+                        </BaseButton>
                     </template>
                 </AgentConversationStart>
             </div>
@@ -53,7 +59,9 @@ SPDX-License-Identifier: AGPL-3.0-only
         <div class="shrink-0 border-t border-gray-200 bg-white">
             <div class="px-4 pb-4 pt-2">
                 <AgentComposer
+                    ref="composer"
                     :placeholder="t('agents.composer.placeholder', { agent: selectedAgentName })"
+                    :model="selectedAgentModel"
                     :disabled="starting || !selectedAgentId"
                     autofocus
                     @send="startThread"
@@ -70,28 +78,39 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { PlusIcon } from "@heroicons/vue/24/outline";
+import BaseButton from "@/components/BaseButton.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import AgentHeader from "@/components/Agents/AgentHeader.vue";
 import AgentConversationStart from "@/components/Agents/AgentConversationStart.vue";
 import AgentComposer from "@/components/Agents/AgentComposer.vue";
 import AgentEditDialog from "@/components/Agents/AgentEditDialog.vue";
 import { t } from "@/i18n";
+import { agentModelLabel } from "@/utils/agents";
 import { useAgentsStore } from "@/store/agents";
+import { useSettingsStore } from "@/store/settings";
 
+const route = useRoute();
 const router = useRouter();
 const agentsStore = useAgentsStore();
 const { agents } = storeToRefs(agentsStore);
+const { canCreateAgents } = storeToRefs(useSettingsStore());
 
 const selectedAgentId = ref("");
 const starting = ref(false);
 const editDialogOpen = ref(false);
+const composer = ref(null);
+
+// An agent whose model the admin removed cannot reply, so it is not offered.
+const usableAgents = computed(() => {
+    return agents.value.filter((agent) => agent.available !== false);
+});
 
 const agentOptions = computed(() => {
-    return agents.value.map((agent) => {
+    return usableAgents.value.map((agent) => {
         let label = agent.name;
 
         if (agent.is_system) {
@@ -108,6 +127,12 @@ const selectedAgentName = computed(() => {
     return agent?.name || "";
 });
 
+const selectedAgentModel = computed(() => {
+    const agent = agentsStore.agentById(selectedAgentId.value);
+
+    return agentModelLabel(agent);
+});
+
 async function startThread(text) {
     if (!selectedAgentId.value) {
         return;
@@ -119,9 +144,13 @@ async function startThread(text) {
 
     starting.value = false;
 
-    if (thread) {
-        router.push({ name: "chat-agents", params: { threadId: thread.id } });
+    if (!thread) {
+        composer.value?.restore(text);
+
+        return;
     }
+
+    router.push({ name: "chat-agents", params: { threadId: thread.id } });
 }
 
 function selectNewAgent(agent) {
@@ -130,11 +159,15 @@ function selectNewAgent(agent) {
 }
 
 watch(
-    agents,
+    usableAgents,
     (list) => {
-        if (!selectedAgentId.value && list.length) {
-            selectedAgentId.value = list[0].id;
+        if (selectedAgentId.value || !list.length) {
+            return;
         }
+
+        const requested = list.find((agent) => agent.id === route.query.agent);
+
+        selectedAgentId.value = requested?.id || list[0].id;
     },
     { immediate: true },
 );
@@ -142,5 +175,9 @@ watch(
 onMounted(() => {
     agentsStore.closeThread();
     agentsStore.loadAgents();
+});
+
+onUnmounted(() => {
+    agentsStore.cancelPendingStart();
 });
 </script>

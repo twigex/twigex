@@ -347,6 +347,16 @@ const routes = [
             },
 
             {
+                path: "chat/agents/manage",
+                name: "chat-agents-manage",
+                meta: {
+                    requireAuth: true,
+                    section: "chat",
+                },
+                component: () => import("@/views/Chat/AgentsView.vue"),
+            },
+
+            {
                 path: "chat/agents/:threadId?",
                 name: "chat-agents",
                 meta: {

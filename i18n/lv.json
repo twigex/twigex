@@ -116,6 +116,10 @@
     "translation": "Izmaiņas nevarēja saglabāt."
   },
   {
+    "id": "agents.delete_failed",
+    "translation": "Sarunu nevarēja izdzēst."
+  },
+  {
     "id": "agents.not_found",
     "translation": "Aģents nav atrasts."
   },
@@ -126,6 +130,14 @@
   {
     "id": "agents.invalid_name",
     "translation": "Ievadiet nosaukumu līdz 255 rakstzīmēm."
+  },
+  {
+    "id": "agents.invalid_thread_title",
+    "translation": "Ievadiet nosaukumu līdz 255 rakstzīmēm."
+  },
+  {
+    "id": "agents.thread_archived",
+    "translation": "Šī saruna ir arhivēta. Atarhivējiet to, lai turpinātu."
   },
   {
     "id": "agents.instructions_too_long",
@@ -168,12 +180,20 @@
     "translation": "Pārbaudiet pakalpojuma sniedzēju: tam vajadzīgs nosaukums, zināms veids, derīga tīmekļa adrese, kur tā nepieciešama, un vismaz viens modelis."
   },
   {
+    "id": "agents.invalid_access",
+    "translation": "Izvēlieties, kas var lietot un veidot aģentus, no piedāvātajām iespējām."
+  },
+  {
     "id": "agents.models_failed",
     "translation": "Neizdevās ielādēt modeļus. Pārbaudiet adresi un API atslēgu."
   },
   {
     "id": "agents.invalid_limits",
     "translation": "Pārbaudiet ierobežojumus: soļi 1–50, tokeni 1000–10 000 000, laiks 10–3600 sekundes."
+  },
+  {
+    "id": "agents.invalid_agent_limits",
+    "translation": "Aģenta paša ierobežojumi var būt tikai zemāki par visu aģentu ierobežojumiem: ne vairāk kā {{.Steps}} soļi, {{.Tokens}} tokeni un {{.Seconds}} sekundes. Atstājiet lauku tukšu, lai izmantotu visu aģentu ierobežojumu."
   },
   {
     "id": "graph.disabled",

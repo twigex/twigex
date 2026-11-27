@@ -496,6 +496,9 @@ type AgentSettings struct {
 	MaxStepsPerReply    *int
 	MaxTokensPerReply   *int
 	ReplyTimeoutSeconds *int
+	UseAccess           *string
+	AllowedUserIDs      []string
+	CreateAccess        *string
 }
 
 func (s *AgentSettings) SetDefaults() {
@@ -513,6 +516,18 @@ func (s *AgentSettings) SetDefaults() {
 
 	if s.ReplyTimeoutSeconds == nil {
 		s.ReplyTimeoutSeconds = NewInt(600)
+	}
+
+	if s.UseAccess == nil {
+		s.UseAccess = NewString(AgentAccessAdmins)
+	}
+
+	if s.AllowedUserIDs == nil {
+		s.AllowedUserIDs = []string{}
+	}
+
+	if s.CreateAccess == nil {
+		s.CreateAccess = NewString(AgentAccessAdmins)
 	}
 }
 

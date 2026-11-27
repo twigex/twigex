@@ -14,6 +14,12 @@ const agentService = {
     createAgent(input) {
         return axios.post("/agents", input);
     },
+    updateAgent(agentId, input) {
+        return axios.put(`/agents/${encodeURIComponent(agentId)}`, input);
+    },
+    deleteAgent(agentId) {
+        return axios.delete(`/agents/${encodeURIComponent(agentId)}`);
+    },
     getProviderChoices() {
         return axios.get("/agents/models");
     },
@@ -22,6 +28,9 @@ const agentService = {
     },
     getThreads() {
         return axios.get("/agents/threads");
+    },
+    getArchivedThreads() {
+        return axios.get("/agents/threads", { params: { archived: true } });
     },
     createThread(agentId, text) {
         return axios.post("/agents/threads", { agent_id: agentId, text });
@@ -37,6 +46,18 @@ const agentService = {
     },
     sendMessage(threadId, text) {
         return axios.post(`${threadPath(threadId)}/messages`, { text });
+    },
+    archiveThread(threadId) {
+        return axios.post(`${threadPath(threadId)}/archive`);
+    },
+    unarchiveThread(threadId) {
+        return axios.post(`${threadPath(threadId)}/unarchive`);
+    },
+    renameThread(threadId, title) {
+        return axios.put(threadPath(threadId), { title });
+    },
+    deleteThread(threadId) {
+        return axios.delete(threadPath(threadId));
     },
     stopReply(threadId) {
         return axios.post(`${threadPath(threadId)}/stop`);

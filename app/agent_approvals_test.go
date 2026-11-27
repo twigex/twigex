@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -301,6 +302,11 @@ func TestApprovingAToolTurnedOffSinceDoesNotRunIt(t *testing.T) {
 	if !result.IsError || result.Text != agentToolOffText {
 		t.Errorf("want the tool-off result, got %+v", result)
 	}
+
+	outcome := test.shownOutcomeFor(t, "call-post")
+	if outcome != model.AgentOutcomeNotDone {
+		t.Errorf("want %q, got %q", model.AgentOutcomeNotDone, outcome)
+	}
 }
 
 func TestSomeoneElseCannotApprove(t *testing.T) {
@@ -478,6 +484,75 @@ func TestAChartsQueryReadsPlainlyOnTheCard(t *testing.T) {
 	}
 }
 
+func TestADeclinedActionIsShownAsDeclined(t *testing.T) {
+	test := newApprovalTest(toolCallReply(postCall("call-post")), answerReply("Not posted"))
+
+	test.send(t, "Post the summary")
+	test.waitForApproval(t)
+
+	appErr := test.app.DeclineAgentToolCall(context.Background(), agentTestUser(), test.thread.ID, "call-post")
+	if appErr != nil {
+		t.Fatalf("DeclineAgentToolCall: %v", appErr)
+	}
+
+	test.agentStore.waitForStatus(t, model.AgentReplyReady)
+
+	outcome := test.shownOutcomeFor(t, "call-post")
+	if outcome != model.AgentOutcomeDeclined {
+		t.Errorf("want %q, got %q", model.AgentOutcomeDeclined, outcome)
+	}
+}
+
+func TestAnActionCutOffByARestartIsNotDone(t *testing.T) {
+	test := newApprovalTest(answerReply("Sorry, it was not posted"))
+
+	test.agentStore.messages[test.thread.ID] = []model.AgentMessage{
+		{ID: "m1", ThreadID: test.thread.ID, Role: model.AgentRoleUser, Text: "Post the summary"},
+		{
+			ID:        "m2",
+			ThreadID:  test.thread.ID,
+			Role:      model.AgentRoleAgent,
+			ToolCalls: []model.AgentToolCall{{ID: "call-post", ToolName: "post", InputJSON: `{"text":"Weekly summary"}`}},
+		},
+	}
+
+	thread := test.agentStore.threads[test.thread.ID]
+	thread.ReplyStatus = model.AgentReplyInterrupted
+	test.agentStore.threads[test.thread.ID] = thread
+
+	test.send(t, "Did it work?")
+	test.agentStore.waitForStatus(t, model.AgentReplyReady)
+
+	result := test.resultFor(t, "call-post")
+	if result.Text != agentNotFinishedText {
+		t.Errorf("want the agent told it was not finished, got %q", result.Text)
+	}
+
+	outcome := test.shownOutcomeFor(t, "call-post")
+	if outcome != model.AgentOutcomeNotDone {
+		t.Errorf("want %q, got %q", model.AgentOutcomeNotDone, outcome)
+	}
+}
+
+func (test *approvalTest) shownOutcomeFor(t *testing.T, toolCallID string) string {
+	t.Helper()
+
+	result, appErr := test.app.GetAgentThreadMessages(context.Background(), agentTestUser(), test.thread.ID, 0)
+	if appErr != nil {
+		t.Fatalf("GetAgentThreadMessages: %v", appErr)
+	}
+
+	for _, message := range result.Messages {
+		if message.Role == model.AgentRoleToolResult && message.ToolCallID == toolCallID {
+			return message.Outcome
+		}
+	}
+
+	t.Fatalf("no result for %s", toolCallID)
+
+	return ""
+}
+
 func TestUnassigningATaskIsNotShownAsAMissingPerson(t *testing.T) {
 	names := agentApprovalNames{app: &App{}, ctx: context.Background(), user: agentTestUser(), input: map[string]any{}}
 
@@ -624,5 +699,47 @@ func TestAReplyCarriesOnWithTheLimitsItHasLeft(t *testing.T) {
 
 	if left.MaxTokens != 650 {
 		t.Errorf("want 650 tokens left, got %d", left.MaxTokens)
+	}
+}
+
+func TestTheCardShowsAnEmptyListOfPeople(t *testing.T) {
+	names := agentApprovalNames{app: &App{}, ctx: context.Background(), user: agentTestUser(), input: map[string]any{}}
+
+	detail, shown := names.detail("person_ids", []any{})
+	if !shown || detail.Value != "none" {
+		t.Errorf("want an empty invite list shown as none, got %+v shown=%v", detail, shown)
+	}
+}
+
+func TestTheCardShowsTheWholeTextThatWillRun(t *testing.T) {
+	names := agentApprovalNames{app: &App{}, ctx: context.Background(), user: agentTestUser(), input: map[string]any{}}
+	message := strings.Repeat("a", agentApprovalTextMax) + " and the hidden end"
+
+	detail, shown := names.detail("text", message)
+	if !shown || detail.Value != message {
+		t.Errorf("want the whole message on the card, got %d characters", len(detail.Value))
+	}
+
+	filters := []any{map[string]any{"field": "orders.note", "operator": "equals", "values": []any{message}}}
+
+	detail, _ = names.detail("filters", filters)
+	if !strings.HasSuffix(detail.Value, "the hidden end") {
+		t.Errorf("want whole filters on the card, got one ending %q", detail.Value[len(detail.Value)-20:])
+	}
+}
+
+func TestAnUnansweredActionAfterAnInterruptionIsNotCalledUndone(t *testing.T) {
+	waiting := []model.AgentToolCall{{ID: "call-1", ToolName: "post_message", InputJSON: "{}"}}
+
+	answers := skippedToolCallAnswers("thread-1", waiting, model.AgentReplyInterrupted)
+
+	if len(answers) != 1 || !strings.Contains(answers[0].Text, "may or may not have been done") {
+		t.Errorf("want the model told the result is unknown, got %+v", answers)
+	}
+
+	answers = skippedToolCallAnswers("thread-1", waiting, model.AgentReplyNeedsApproval)
+
+	if len(answers) != 1 || answers[0].Text != agentSkippedText {
+		t.Errorf("want a skipped approval called not done, got %+v", answers)
 	}
 }

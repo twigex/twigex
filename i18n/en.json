@@ -116,6 +116,10 @@
     "translation": "The change could not be saved."
   },
   {
+    "id": "agents.delete_failed",
+    "translation": "The conversation could not be deleted."
+  },
+  {
     "id": "agents.not_found",
     "translation": "Agent not found."
   },
@@ -126,6 +130,14 @@
   {
     "id": "agents.invalid_name",
     "translation": "Enter a name of up to 255 characters."
+  },
+  {
+    "id": "agents.invalid_thread_title",
+    "translation": "Enter a title of up to 255 characters."
+  },
+  {
+    "id": "agents.thread_archived",
+    "translation": "This conversation is archived. Unarchive it to continue."
   },
   {
     "id": "agents.instructions_too_long",
@@ -168,12 +180,20 @@
     "translation": "Check the provider: it needs a name, a known kind, a valid web address where one is needed, and at least one model."
   },
   {
+    "id": "agents.invalid_access",
+    "translation": "Choose who can use and create agents from the options given."
+  },
+  {
     "id": "agents.models_failed",
     "translation": "Could not load the models. Check the address and the API key."
   },
   {
     "id": "agents.invalid_limits",
     "translation": "Check the limits: steps 1–50, tokens 1,000–10,000,000, time 10–3,600 seconds."
+  },
+  {
+    "id": "agents.invalid_agent_limits",
+    "translation": "An agent's own limits can only be lower than the limits for all agents: at most {{.Steps}} steps, {{.Tokens}} tokens and {{.Seconds}} seconds. Leave a limit empty to use the one for all agents."
   },
   {
     "id": "graph.disabled",

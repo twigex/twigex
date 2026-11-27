@@ -396,3 +396,16 @@ func TestDatabaseToolsNeedDataModelAccess(t *testing.T) {
 		t.Errorf("want no access without a data model permission, got %v", err)
 	}
 }
+
+func TestQueryResultsShortenLongTextCells(t *testing.T) {
+	long := strings.Repeat("x", agentQueryCellMaxLength+50)
+
+	shortened := shortenQueryCell(long)
+	if len([]rune(shortened)) != agentQueryCellMaxLength+1 || !strings.HasSuffix(shortened, "…") {
+		t.Errorf("want the cell cut to %d characters plus …, got %d", agentQueryCellMaxLength, len([]rune(shortened)))
+	}
+
+	if shortQueryCell := shortenQueryCell("Riga"); shortQueryCell != "Riga" {
+		t.Errorf("want short cells left alone, got %q", shortQueryCell)
+	}
+}

@@ -22,7 +22,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
             <div v-if="toolCalls.length" class="mt-1 flex flex-wrap gap-1.5">
                 <span
-                    v-for="toolCall in toolCalls"
+                    v-for="toolCall in toolChips"
                     :key="toolCall.id"
                     :class="[
                         toolChipColors(toolCall),
@@ -30,14 +30,21 @@ SPDX-License-Identifier: AGPL-3.0-only
                     ]"
                 >
                     <BaseSpinner
-                        v-if="toolCall.running"
+                        v-if="toolCall.state === agentToolCallStates.Running"
                         size="sm"
                         class="text-indigo-600"
                         :label="toolLabel(toolCall)"
                     />
-                    <ClockIcon v-else-if="toolCall.waiting" class="size-3.5" aria-hidden="true" />
-                    <WrenchScrewdriverIcon v-else class="size-3.5" aria-hidden="true" />
+                    <component
+                        :is="toolIcon(toolCall)"
+                        v-else
+                        class="size-3.5"
+                        aria-hidden="true"
+                    />
                     {{ toolLabel(toolCall) }}
+                    <span v-if="toolCall.count > 1" class="font-semibold">
+                        ×{{ toolCall.count }}
+                    </span>
                 </span>
             </div>
 
@@ -64,7 +71,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { computed } from "vue";
-import { ClockIcon, WrenchScrewdriverIcon } from "@heroicons/vue/24/outline";
+import {
+    ClockIcon,
+    ExclamationCircleIcon,
+    MinusCircleIcon,
+    NoSymbolIcon,
+    WrenchScrewdriverIcon,
+} from "@heroicons/vue/24/outline";
 import UserAvatar from "@/components/UserAvatar.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import MessageContent from "@/components/Chat/Messages/MessageContent.vue";
@@ -73,7 +86,7 @@ import { t } from "@/i18n";
 import { useUserStore } from "@/store/user";
 import useDateOperations from "@/composables/useDateOperations";
 import { useAgentToolLabels } from "@/composables/agents/useAgentToolLabels";
-import { agentRoles } from "@/constants/agents";
+import { agentRoles, agentToolCallStates } from "@/constants/agents";
 
 const props = defineProps({
     role: {
@@ -111,6 +124,25 @@ const typingDotDelays = ["0ms", "150ms", "300ms"];
 
 const fromUser = computed(() => props.role === agentRoles.User);
 
+const toolChips = computed(() => {
+    const chips = [];
+
+    for (const toolCall of props.toolCalls) {
+        const sameChip = chips.find((chip) => {
+            return chip.toolName === toolCall.toolName && chip.state === toolCall.state;
+        });
+
+        if (sameChip) {
+            sameChip.count++;
+            continue;
+        }
+
+        chips.push({ ...toolCall, count: 1 });
+    }
+
+    return chips;
+});
+
 const authorName = computed(() => {
     if (!fromUser.value) {
         return props.agentName || t.value("agents.message.agent");
@@ -125,29 +157,39 @@ const authorName = computed(() => {
     return `${user.name} ${user.lastname}`;
 });
 
+const toolChipColorsByState = {
+    [agentToolCallStates.Failed]: "bg-red-50 text-red-700 ring-red-600/20",
+    [agentToolCallStates.Waiting]: "bg-amber-50 text-amber-800 ring-amber-600/20",
+    [agentToolCallStates.Declined]: "bg-gray-50 text-gray-500 ring-gray-500/10",
+    [agentToolCallStates.NotDone]: "bg-gray-50 text-gray-500 ring-gray-500/10",
+};
+
+const toolIconsByState = {
+    [agentToolCallStates.Failed]: ExclamationCircleIcon,
+    [agentToolCallStates.Waiting]: ClockIcon,
+    [agentToolCallStates.Declined]: NoSymbolIcon,
+    [agentToolCallStates.NotDone]: MinusCircleIcon,
+};
+
+const toolLabelKeysByState = {
+    [agentToolCallStates.Failed]: "agents.message.tool_failed",
+    [agentToolCallStates.Waiting]: "agents.message.waiting_tool",
+    [agentToolCallStates.Declined]: "agents.message.declined_tool",
+    [agentToolCallStates.NotDone]: "agents.message.not_done_tool",
+};
+
 function toolChipColors(toolCall) {
-    if (toolCall.isError) {
-        return "bg-red-50 text-red-700 ring-red-600/20";
-    }
+    return toolChipColorsByState[toolCall.state] ?? "bg-gray-50 text-gray-600 ring-gray-500/10";
+}
 
-    if (toolCall.waiting) {
-        return "bg-amber-50 text-amber-800 ring-amber-600/20";
-    }
-
-    return "bg-gray-50 text-gray-600 ring-gray-500/10";
+function toolIcon(toolCall) {
+    return toolIconsByState[toolCall.state] ?? WrenchScrewdriverIcon;
 }
 
 function toolLabel(toolCall) {
     const tool = agentToolLabel(toolCall.toolName);
+    const key = toolLabelKeysByState[toolCall.state] ?? "agents.message.used_tool";
 
-    if (toolCall.waiting) {
-        return t.value("agents.message.waiting_tool", { tool });
-    }
-
-    if (toolCall.isError) {
-        return t.value("agents.message.tool_failed", { tool });
-    }
-
-    return t.value("agents.message.used_tool", { tool });
+    return t.value(key, { tool });
 }
 </script>

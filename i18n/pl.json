@@ -116,6 +116,10 @@
     "translation": "Nie udało się zapisać zmian."
   },
   {
+    "id": "agents.delete_failed",
+    "translation": "Nie udało się usunąć rozmowy."
+  },
+  {
     "id": "agents.not_found",
     "translation": "Nie znaleziono agenta."
   },
@@ -126,6 +130,14 @@
   {
     "id": "agents.invalid_name",
     "translation": "Wpisz nazwę o długości do 255 znaków."
+  },
+  {
+    "id": "agents.invalid_thread_title",
+    "translation": "Wpisz tytuł o długości do 255 znaków."
+  },
+  {
+    "id": "agents.thread_archived",
+    "translation": "Ta rozmowa jest zarchiwizowana. Przywróć ją z archiwum, aby kontynuować."
   },
   {
     "id": "agents.instructions_too_long",
@@ -168,12 +180,20 @@
     "translation": "Sprawdź dostawcę: potrzebuje nazwy, znanego rodzaju, poprawnego adresu tam, gdzie jest wymagany, i co najmniej jednego modelu."
   },
   {
+    "id": "agents.invalid_access",
+    "translation": "Wybierz z dostępnych opcji, kto może używać i tworzyć agentów."
+  },
+  {
     "id": "agents.models_failed",
     "translation": "Nie udało się wczytać modeli. Sprawdź adres i klucz API."
   },
   {
     "id": "agents.invalid_limits",
     "translation": "Sprawdź limity: kroki 1–50, tokeny 1000–10 000 000, czas 10–3600 sekund."
+  },
+  {
+    "id": "agents.invalid_agent_limits",
+    "translation": "Własne limity agenta mogą być tylko niższe niż limity dla wszystkich agentów: najwyżej {{.Steps}} kroków, {{.Tokens}} tokenów i {{.Seconds}} sekund. Pozostaw pole puste, aby użyć limitu dla wszystkich agentów."
   },
   {
     "id": "graph.disabled",

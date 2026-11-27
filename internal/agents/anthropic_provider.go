@@ -52,7 +52,7 @@ func (p *AnthropicProvider) StreamReply(ctx context.Context, request ProviderReq
 
 		err := answer.Accumulate(event)
 		if err != nil {
-			return ProviderReply{}, err
+			return ProviderReply{}, anthropicError(ctx, err)
 		}
 
 		isTextPart := event.Type == "content_block_delta" && event.Delta.Type == "text_delta"
@@ -63,7 +63,7 @@ func (p *AnthropicProvider) StreamReply(ctx context.Context, request ProviderReq
 
 	err := stream.Err()
 	if err != nil {
-		return ProviderReply{}, err
+		return ProviderReply{}, anthropicError(ctx, err)
 	}
 
 	text := ""

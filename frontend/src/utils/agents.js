@@ -1,31 +1,62 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { agentRoles } from "@/constants/agents";
+import { agentRoles, agentToolCallStates } from "@/constants/agents";
 
-function toolCallIdsWithResults(messages, onlyFailed) {
-    const ids = new Set();
+function toolResultsById(messages) {
+    const results = new Map();
 
     for (const message of messages) {
-        if (message.role !== agentRoles.ToolResult) {
-            continue;
+        if (message.role === agentRoles.ToolResult) {
+            results.set(message.tool_call_id, message);
         }
-
-        if (onlyFailed && !message.is_error) {
-            continue;
-        }
-
-        ids.add(message.tool_call_id);
     }
 
-    return ids;
+    return results;
+}
+
+// A call without a result is waiting while its approval card is shown, and
+// running while the reply goes on or the user's decision on it is being
+// carried out; otherwise it was never done, for example because the server
+// restarted.
+function toolCallState(toolCallId, results, unanswered) {
+    const result = results.get(toolCallId);
+
+    if (!result) {
+        if (unanswered.waitingIds.has(toolCallId)) {
+            return agentToolCallStates.Waiting;
+        }
+
+        if (unanswered.replying) {
+            return agentToolCallStates.Running;
+        }
+
+        return agentToolCallStates.NotDone;
+    }
+
+    if (result.outcome === agentToolCallStates.Declined) {
+        return agentToolCallStates.Declined;
+    }
+
+    if (result.outcome === agentToolCallStates.NotDone) {
+        return agentToolCallStates.NotDone;
+    }
+
+    if (result.is_error) {
+        return agentToolCallStates.Failed;
+    }
+
+    return agentToolCallStates.Done;
 }
 
 // One reply can be saved as several agent messages: one per tool step, then
 // the answer. Chat shows a reply as one message, so they are joined here.
-export function conversationRows(messages) {
-    const answeredIds = toolCallIdsWithResults(messages, false);
-    const failedIds = toolCallIdsWithResults(messages, true);
+export function conversationRows(messages, unanswered = {}) {
+    const results = toolResultsById(messages);
+    const unansweredCalls = {
+        waitingIds: new Set(unanswered.waitingIds || []),
+        replying: Boolean(unanswered.replying),
+    };
     const rows = [];
 
     for (const message of messages) {
@@ -39,9 +70,7 @@ export function conversationRows(messages) {
             toolCalls.push({
                 id: toolCall.id,
                 toolName: toolCall.tool_name,
-                isError: failedIds.has(toolCall.id),
-                running: false,
-                waiting: !answeredIds.has(toolCall.id),
+                state: toolCallState(toolCall.id, results, unansweredCalls),
             });
         }
 
@@ -73,12 +102,30 @@ export function conversationRows(messages) {
 
 export function liveToolCalls(liveTools) {
     return liveTools.map((tool) => {
+        let state = agentToolCallStates.Done;
+
+        if (!tool.finished) {
+            state = agentToolCallStates.Running;
+        } else if (tool.isError) {
+            state = agentToolCallStates.Failed;
+        }
+
         return {
             id: tool.id,
             toolName: tool.toolName,
-            isError: tool.isError,
-            running: !tool.finished,
-            waiting: false,
+            state,
         };
     });
+}
+
+export function agentModelLabel(agent) {
+    if (!agent?.model) {
+        return "";
+    }
+
+    if (!agent.provider_name) {
+        return agent.model;
+    }
+
+    return `${agent.provider_name} · ${agent.model}`;
 }

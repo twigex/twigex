@@ -28,14 +28,40 @@ function showError(key) {
     alertStore.showError(t.value(key));
 }
 
+// A refused save says what to change, such as the highest limits allowed, or
+// why it can't happen now, such as a reply still being written.
+function showSaveError(error, fallbackKey = "agents.errors.save") {
+    const status = error?.response?.status;
+    const refused = status === 400 || status === 409;
+    const message = error?.response?.data?.error;
+
+    if (refused && message) {
+        useAlertStore().showError(message);
+
+        return;
+    }
+
+    showError(fallbackKey);
+}
+
+function newestFirst(threads) {
+    return [...threads].sort((first, second) => second.updated_at - first.updated_at);
+}
+
 export const useAgentsStore = defineStore("agents", {
     state: () => ({
         agents: [],
+        agentsLoaded: false,
         providerChoices: [],
         toolChoices: [],
         threads: [],
         threadsLoaded: false,
+        archivedThreads: [],
+        archivedThreadsLoaded: false,
         currentThread: null,
+        openingThreadId: null,
+        pendingStart: null,
+        startCount: 0,
         messages: [],
         hasOlderMessages: false,
         loadingThread: false,
@@ -55,6 +81,7 @@ export const useAgentsStore = defineStore("agents", {
                 const { data } = await agentService.getAgents();
 
                 this.agents = data || [];
+                this.agentsLoaded = true;
             } catch {
                 showError("agents.errors.load");
             }
@@ -87,43 +114,90 @@ export const useAgentsStore = defineStore("agents", {
                 showError("agents.errors.load");
             }
         },
+        // Only the thread asked for last is shown, whichever answer comes last.
         async openThread(threadId) {
+            this.openingThreadId = threadId;
+            this.pendingStart = null;
             this.loadingThread = true;
             this.resetLiveReply();
 
             try {
                 const { data } = await agentService.getThreadMessages(threadId);
 
+                if (this.openingThreadId !== threadId) {
+                    return;
+                }
+
                 this.currentThread = data.thread;
+                this.failureReason = data.thread.failure_reason || "";
                 this.messages = data.messages || [];
                 this.hasOlderMessages = data.has_older;
                 this.approvals = data.approvals || [];
             } catch {
+                if (this.openingThreadId !== threadId) {
+                    return;
+                }
+
                 this.currentThread = null;
                 this.messages = [];
                 this.hasOlderMessages = false;
                 this.approvals = [];
                 showError("agents.errors.load");
             } finally {
-                this.loadingThread = false;
+                if (this.openingThreadId === threadId) {
+                    this.loadingThread = false;
+                }
             }
         },
         async reloadCurrentThread() {
             if (!this.currentThread) {
+                return false;
+            }
+
+            const threadId = this.currentThread.id;
+
+            try {
+                const { data } = await agentService.getThreadMessages(threadId);
+
+                if (this.currentThread?.id !== threadId) {
+                    return false;
+                }
+
+                this.currentThread = data.thread;
+                this.failureReason = data.thread.failure_reason || "";
+                this.messages = keepOlderMessages(this.messages, data.messages || []);
+                this.approvals = data.approvals || [];
+
+                // A reply is saved only when it ends, so while it is still
+                // being written the text streamed so far exists only here.
+                if (data.thread.reply_status !== agentReplyStatus.Writing) {
+                    this.liveText = "";
+                    this.liveTools = [];
+                }
+
+                this.updateThreadInList(data.thread);
+
+                return true;
+            } catch {
+                showError("agents.errors.load");
+
+                return false;
+            }
+        },
+        // The live reply stays on screen until the saved messages replace it
+        // in one go, so the answer does not vanish while they load.
+        async endLiveReply(threadId, status, approvals = []) {
+            if (this.currentThread?.id !== threadId) {
+                this.setReplyStatus(threadId, status);
+
                 return;
             }
 
-            try {
-                const { data } = await agentService.getThreadMessages(this.currentThread.id);
+            const reloaded = await this.reloadCurrentThread();
 
-                this.currentThread = data.thread;
-                this.messages = keepOlderMessages(this.messages, data.messages || []);
-                this.approvals = data.approvals || [];
-                this.liveText = "";
-                this.liveTools = [];
-                this.updateThreadInList(data.thread);
-            } catch {
-                showError("agents.errors.load");
+            if (!reloaded) {
+                this.setReplyStatus(threadId, status);
+                this.approvals = approvals;
             }
         },
         async fetchOlderMessages() {
@@ -151,17 +225,37 @@ export const useAgentsStore = defineStore("agents", {
             this.hasOlderMessages = page.has_older;
         },
         closeThread() {
+            this.openingThreadId = null;
+            this.pendingStart = null;
+            this.loadingThread = false;
             this.currentThread = null;
             this.messages = [];
             this.hasOlderMessages = false;
             this.approvals = [];
             this.resetLiveReply();
         },
+        // The new thread is opened only if the user is still waiting for it;
+        // returns null when it was not.
         async startThread(agentId, text) {
+            // A number, because state hands back a reactive copy of an object,
+            // which never equals the object put in.
+            this.startCount += 1;
+
+            const start = this.startCount;
+
+            this.pendingStart = start;
+
             try {
                 const { data } = await agentService.createThread(agentId, text);
 
                 this.threads.unshift(data);
+
+                if (this.pendingStart !== start) {
+                    return null;
+                }
+
+                this.pendingStart = null;
+                this.openingThreadId = data.id;
                 this.currentThread = data;
                 this.messages = [this.localUserMessage(text)];
                 this.resetLiveReply();
@@ -172,10 +266,17 @@ export const useAgentsStore = defineStore("agents", {
 
                 return data;
             } catch {
+                if (this.pendingStart === start) {
+                    this.pendingStart = null;
+                }
+
                 showError("agents.errors.send");
 
                 return null;
             }
+        },
+        cancelPendingStart() {
+            this.pendingStart = null;
         },
         async sendMessage(text) {
             if (!this.currentThread) {
@@ -219,22 +320,17 @@ export const useAgentsStore = defineStore("agents", {
         },
         async decideToolCall(toolCallId, approved) {
             if (!this.currentThread || this.decidingToolCallIds.includes(toolCallId)) {
-                return;
+                return false;
             }
 
             const threadId = this.currentThread.id;
-            const otherApprovals = this.approvals.filter(
-                (item) => item.tool_call_id !== toolCallId,
-            );
 
             this.decidingToolCallIds.push(toolCallId);
 
-            // The reply carries on as soon as the last one is decided, and its
-            // first events can arrive before this request returns.
-            if (!otherApprovals.length) {
-                this.resetLiveReply();
-                this.setReplyStatus(threadId, agentReplyStatus.Writing);
-            }
+            // Every decision resumes the reply until it has run the action, and
+            // its first events can arrive before this request returns.
+            this.resetLiveReply();
+            this.setReplyStatus(threadId, agentReplyStatus.Writing);
 
             try {
                 if (approved) {
@@ -244,13 +340,152 @@ export const useAgentsStore = defineStore("agents", {
                 }
 
                 this.approvals = this.approvals.filter((item) => item.tool_call_id !== toolCallId);
+
+                return true;
             } catch {
                 showError("agents.errors.decide");
                 this.reloadCurrentThread();
+
+                return false;
             } finally {
                 this.decidingToolCallIds = this.decidingToolCallIds.filter(
                     (id) => id !== toolCallId,
                 );
+            }
+        },
+        // One at a time, so a failure stops the rest from being approved. The
+        // server takes the next decision only once the last action has run.
+        async approveAll(toolCallIds) {
+            const threadId = this.currentThread?.id;
+
+            for (const toolCallId of toolCallIds) {
+                await this.waitForReplyToPause(threadId);
+
+                const stillWaiting =
+                    this.currentThread?.id === threadId &&
+                    this.approvals.some((item) => item.tool_call_id === toolCallId);
+
+                if (!stillWaiting) {
+                    return;
+                }
+
+                const approved = await this.decideToolCall(toolCallId, true);
+
+                if (!approved) {
+                    return;
+                }
+            }
+        },
+        waitForReplyToPause(threadId) {
+            const paused = () => this.currentThread?.id !== threadId || !this.isReplying;
+
+            if (paused()) {
+                return Promise.resolve();
+            }
+
+            return new Promise((resolve) => {
+                const stopWatching = this.$subscribe(() => {
+                    if (paused()) {
+                        stopWatching();
+                        resolve();
+                    }
+                });
+            });
+        },
+        async loadArchivedThreads() {
+            try {
+                const { data } = await agentService.getArchivedThreads();
+
+                this.archivedThreads = data || [];
+                this.archivedThreadsLoaded = true;
+            } catch {
+                showError("agents.errors.load");
+            }
+        },
+        async archiveThread(threadId) {
+            try {
+                const { data } = await agentService.archiveThread(threadId);
+
+                this.applyThreadChange(data);
+
+                return true;
+            } catch (error) {
+                showSaveError(error, "agents.errors.archive");
+
+                return false;
+            }
+        },
+        async unarchiveThread(threadId) {
+            try {
+                const { data } = await agentService.unarchiveThread(threadId);
+
+                this.applyThreadChange(data);
+
+                return true;
+            } catch (error) {
+                showSaveError(error, "agents.errors.unarchive");
+
+                return false;
+            }
+        },
+        // A rename, archive or unarchive, made here or in another tab. The
+        // listed reply status is kept, because reply events keep that one current.
+        applyThreadChange(changed) {
+            const listed = [...this.threads, ...this.archivedThreads].find((thread) => {
+                return thread.id === changed.id;
+            });
+            const thread = {
+                ...changed,
+                reply_status: listed?.reply_status ?? changed.reply_status,
+            };
+            const threadsInUse = this.threads.filter((item) => item.id !== thread.id);
+            const archivedThreads = this.archivedThreads.filter((item) => item.id !== thread.id);
+
+            if (thread.archived_at) {
+                this.threads = threadsInUse;
+                this.archivedThreads = newestFirst([thread, ...archivedThreads]);
+            } else {
+                this.threads = newestFirst([thread, ...threadsInUse]);
+                this.archivedThreads = archivedThreads;
+            }
+
+            if (this.currentThread?.id === thread.id) {
+                this.currentThread.title = thread.title;
+                this.currentThread.archived_at = thread.archived_at;
+            }
+        },
+        async renameThread(threadId, title) {
+            try {
+                const { data } = await agentService.renameThread(threadId, title);
+
+                this.applyThreadChange(data);
+
+                return true;
+            } catch (error) {
+                showSaveError(error, "agents.errors.rename");
+
+                return false;
+            }
+        },
+        async deleteThread(threadId) {
+            try {
+                await agentService.deleteThread(threadId);
+            } catch (error) {
+                showSaveError(error, "agents.errors.delete");
+
+                return false;
+            }
+
+            this.removeThread(threadId);
+
+            return true;
+        },
+        removeThread(threadId) {
+            this.threads = this.threads.filter((thread) => thread.id !== threadId);
+            this.archivedThreads = this.archivedThreads.filter((thread) => thread.id !== threadId);
+
+            if (this.currentThread?.id === threadId) {
+                this.closeThread();
             }
         },
         async createAgent(input) {
@@ -260,38 +495,66 @@ export const useAgentsStore = defineStore("agents", {
                 this.agents.push(data);
 
                 return data;
-            } catch {
-                showError("agents.errors.save");
+            } catch (error) {
+                showSaveError(error);
 
                 return null;
             }
+        },
+        async updateAgent(agentId, input) {
+            try {
+                const { data } = await agentService.updateAgent(agentId, input);
+                const index = this.agents.findIndex((agent) => agent.id === agentId);
+
+                if (index >= 0) {
+                    this.agents[index] = data;
+                }
+
+                return data;
+            } catch (error) {
+                showSaveError(error);
+
+                return null;
+            }
+        },
+        async deleteAgent(agentId) {
+            try {
+                await agentService.deleteAgent(agentId);
+            } catch {
+                showError("agents.errors.delete_agent");
+
+                return false;
+            }
+
+            this.agents = this.agents.filter((agent) => agent.id !== agentId);
+
+            return true;
         },
         handleReplyEvent(eventName, data) {
             const isCurrentThread = this.currentThread?.id === data.thread_id;
 
             if (eventName === agentEvents.ReplyFinished) {
-                this.setReplyStatus(data.thread_id, agentReplyStatus.Ready);
-                if (isCurrentThread) this.reloadCurrentThread();
+                this.endLiveReply(data.thread_id, agentReplyStatus.Ready);
 
                 return;
             }
 
             if (eventName === agentEvents.ApprovalNeeded) {
-                this.setReplyStatus(data.thread_id, agentReplyStatus.NeedsApproval);
-                if (isCurrentThread) {
-                    this.approvals = data.approvals || [];
-                    this.reloadCurrentThread();
-                }
+                this.endLiveReply(
+                    data.thread_id,
+                    agentReplyStatus.NeedsApproval,
+                    data.approvals || [],
+                );
 
                 return;
             }
 
             if (eventName === agentEvents.ReplyFailed) {
-                this.setReplyStatus(data.thread_id, data.status);
                 if (isCurrentThread) {
                     this.failureReason = data.reason;
-                    this.reloadCurrentThread();
                 }
+
+                this.endLiveReply(data.thread_id, data.status);
 
                 return;
             }
@@ -338,10 +601,12 @@ export const useAgentsStore = defineStore("agents", {
             }
         },
         updateThreadInList(updatedThread) {
-            const index = this.threads.findIndex((item) => item.id === updatedThread.id);
+            for (const list of [this.threads, this.archivedThreads]) {
+                const index = list.findIndex((item) => item.id === updatedThread.id);
 
-            if (index >= 0) {
-                this.threads[index] = updatedThread;
+                if (index >= 0) {
+                    list[index] = updatedThread;
+                }
             }
         },
         resetLiveReply() {

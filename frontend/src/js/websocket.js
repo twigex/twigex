@@ -291,6 +291,12 @@ export function handleEvent(msg) {
         case agentEvents.ApprovalNeeded:
             useAgentsStore().handleReplyEvent(msg.event, msg.data);
             break;
+        case agentEvents.ThreadDeleted:
+            handleAgentThreadDeleted(msg.data);
+            break;
+        case agentEvents.ThreadChanged:
+            useAgentsStore().applyThreadChange(msg.data.thread);
+            break;
         default:
             return;
     }
@@ -638,6 +644,14 @@ function sendDesktopNotification(title, body, data) {
             };
         }
     });
+}
+
+function handleAgentThreadDeleted(data) {
+    useAgentsStore().removeThread(data.thread_id);
+
+    if (route?.params.threadId === data.thread_id) {
+        router.push({ name: "chat-agents" });
+    }
 }
 
 function handleFileRedirect(notification) {

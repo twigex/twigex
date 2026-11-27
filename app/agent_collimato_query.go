@@ -17,6 +17,7 @@ import (
 const (
 	agentQueryRowLimit        = 100
 	agentQueryRowLimitMax     = 200
+	agentQueryCellMaxLength   = 500
 	agentQueryOrderDescending = "desc"
 	agentQueryOrderAscending  = "asc"
 )
@@ -194,7 +195,27 @@ func (a *App) runAgentQuery(ctx context.Context, user model.User, workspaceID st
 		return nil, agentQueryError(appErr)
 	}
 
+	for _, row := range answer.Rows {
+		for name, value := range row {
+			text, isText := value.(string)
+			if isText {
+				row[name] = shortenQueryCell(text)
+			}
+		}
+	}
+
 	return answer.Rows, nil
+}
+
+// shortenQueryCell keeps a result small enough for the model's context: up to
+// 200 rows come back, and a long text field would repeat in every one.
+func shortenQueryCell(text string) string {
+	runes := []rune(text)
+	if len(runes) <= agentQueryCellMaxLength {
+		return text
+	}
+
+	return string(runes[:agentQueryCellMaxLength]) + "…"
 }
 
 func agentQueryError(appErr *model.AppError) error {

@@ -7,7 +7,9 @@ SPDX-License-Identifier: AGPL-3.0-only
     <button
         :type="type"
         :class="[
-            'font-medium shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 flex items-center justify-center',
+            'font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 flex items-center justify-center',
+            variant === 'ghost' ? '' : 'shadow-sm',
+            variant === 'ghost' ? 'focus-visible:outline-indigo-600' : '',
             buttonSizeClass,
             roundedClass,
             stateClass,
@@ -54,7 +56,7 @@ const props = defineProps({
     variant: {
         type: String,
         default: "primary",
-        validator: (value) => ["primary", "secondary", "soft"].includes(value),
+        validator: (value) => ["primary", "secondary", "soft", "ghost"].includes(value),
     },
     // Overrides the variant's colours.
     color: {
@@ -88,6 +90,8 @@ const VARIANT_COLORS = {
     secondary:
         "bg-white text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-50 hover:text-gray-900",
     soft: "bg-indigo-50 text-indigo-600 hover:bg-indigo-100",
+    // A quiet icon button, such as edit or delete beside a list item.
+    ghost: "text-gray-400 hover:bg-gray-100 hover:text-gray-600",
 };
 
 const buttonSizeClass = computed(() => {

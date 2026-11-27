@@ -149,6 +149,16 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 				continue
 			}
 
+			// A call that could not run is answered at once, so nobody is
+			// asked to approve it.
+			refusal, refused := refuseToolCall(toolsByName, toolCall)
+			if refused {
+				messages = append(messages, refusal)
+				result.NewMessages = append(result.NewMessages, refusal)
+
+				continue
+			}
+
 			if request.needsApproval(toolCall.ToolName) {
 				result.WaitingToolCalls = append(result.WaitingToolCalls, toolCall)
 				onEvent(ReplyEvent{Type: EventToolWaiting, ToolCall: &toolCall})
@@ -188,6 +198,22 @@ func (r ReplyRequest) needsApproval(toolName string) bool {
 
 // RunToolCall runs one call the model made, with the same input checks as
 // during a reply. It is used for a call the user has just approved.
+// refuseToolCall answers a call for a tool the agent does not have, or with
+// input the tool's schema does not allow.
+func refuseToolCall(toolsByName map[string]Tool, toolCall ToolCall) (Message, bool) {
+	tool, found := toolsByName[toolCall.ToolName]
+	if !found {
+		return toolError(toolCall, "unknown tool: "+toolCall.ToolName), true
+	}
+
+	err := checkToolInput(tool.Definition(), toolCall.InputJSON)
+	if err != nil {
+		return toolError(toolCall, err.Error()), true
+	}
+
+	return Message{}, false
+}
+
 func RunToolCall(ctx context.Context, user model.User, tools []Tool, toolCall ToolCall) Message {
 	toolsByName := map[string]Tool{}
 
@@ -219,15 +245,12 @@ func runTool(ctx context.Context, user model.User, toolsByName map[string]Tool, 
 		}
 	}()
 
-	tool, found := toolsByName[toolCall.ToolName]
-	if !found {
-		return toolError(toolCall, "unknown tool: "+toolCall.ToolName)
+	refusal, refused := refuseToolCall(toolsByName, toolCall)
+	if refused {
+		return refusal
 	}
 
-	err := checkToolInput(tool.Definition(), toolCall.InputJSON)
-	if err != nil {
-		return toolError(toolCall, err.Error())
-	}
+	tool := toolsByName[toolCall.ToolName]
 
 	output, err := tool.Run(ctx, user, toolCall.InputJSON)
 	if err != nil {

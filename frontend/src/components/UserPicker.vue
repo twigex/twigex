@@ -117,6 +117,7 @@ const props = defineProps({
     excludeIds: { type: [Array, Set], default: () => [] },
     placeholder: { type: String, default: "" },
     limit: { type: Number, default: 20 },
+    autofocus: { type: Boolean, default: true },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -126,7 +127,10 @@ const input = ref(null);
 
 onMounted(() => {
     search.search("");
-    input.value?.focus();
+
+    if (props.autofocus) {
+        input.value?.focus();
+    }
 });
 
 const excludeSet = computed(() =>
