@@ -288,6 +288,7 @@ export function handleEvent(msg) {
         case agentEvents.ToolFinished:
         case agentEvents.ReplyFinished:
         case agentEvents.ReplyFailed:
+        case agentEvents.ApprovalNeeded:
             useAgentsStore().handleReplyEvent(msg.event, msg.data);
             break;
         default:

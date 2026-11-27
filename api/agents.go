@@ -15,11 +15,14 @@ func (a *API) initAgents() {
 	a.BaseRoutes.Agents.HandleFunc("", a.getAgents).Methods("GET")
 	a.BaseRoutes.Agents.HandleFunc("", a.createAgent).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/models", a.getAgentProviderChoices).Methods("GET")
+	a.BaseRoutes.Agents.HandleFunc("/tools", a.getAgentToolChoices).Methods("GET")
 	a.BaseRoutes.Agents.HandleFunc("/threads", a.getAgentThreads).Methods("GET")
 	a.BaseRoutes.Agents.HandleFunc("/threads", a.createAgentThread).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.getAgentThreadMessages).Methods("GET")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.sendAgentMessage).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/stop", a.stopAgentReply).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/tool-calls/{call_id}/approve", a.approveAgentToolCall).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/tool-calls/{call_id}/decline", a.declineAgentToolCall).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/{id}", a.updateAgent).Methods("PUT")
 	a.BaseRoutes.Agents.HandleFunc("/{id}", a.deleteAgent).Methods("DELETE")
 
@@ -210,4 +213,56 @@ func (a *API) stopAgentReply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) approveAgentToolCall(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	vars := mux.Vars(r)
+
+	appErr = a.app.ApproveAgentToolCall(r.Context(), *user, vars["id"], vars["call_id"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) declineAgentToolCall(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	vars := mux.Vars(r)
+
+	appErr = a.app.DeclineAgentToolCall(r.Context(), *user, vars["id"], vars["call_id"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getAgentToolChoices(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	choices, appErr := a.app.GetAgentToolChoices(*user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, choices)
 }

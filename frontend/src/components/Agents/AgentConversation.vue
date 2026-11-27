@@ -44,6 +44,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                         :created-at="row.createdAt"
                     />
 
+                    <AgentApprovalCard
+                        v-for="approval in approvals"
+                        :key="approval.tool_call_id"
+                        :approval="approval"
+                        :agent-name="agentName"
+                        :deciding="decidingToolCallIds.includes(approval.tool_call_id)"
+                        @approve="agentsStore.decideToolCall(approval.tool_call_id, true)"
+                        @decline="agentsStore.decideToolCall(approval.tool_call_id, false)"
+                    />
+
                     <AgentMessage
                         v-if="isReplying"
                         :text="liveText"
@@ -107,6 +117,7 @@ import BaseSpinner from "@/components/BaseSpinner.vue";
 import AgentHeader from "@/components/Agents/AgentHeader.vue";
 import AgentConversationStart from "@/components/Agents/AgentConversationStart.vue";
 import AgentMessage from "@/components/Agents/AgentMessage.vue";
+import AgentApprovalCard from "@/components/Agents/AgentApprovalCard.vue";
 import AgentComposer from "@/components/Agents/AgentComposer.vue";
 import { t } from "@/i18n";
 import { onReconnect } from "@/js/websocket";
@@ -134,6 +145,8 @@ const {
     liveTools,
     failureReason,
     isReplying,
+    approvals,
+    decidingToolCallIds,
 } = storeToRefs(agentsStore);
 
 const scroll = useChannelScroll();
@@ -236,6 +249,10 @@ watch(
 watch(liveText, () => nextTick(() => scroll.followNewest()));
 watch(
     () => liveTools.value.length,
+    () => nextTick(() => scroll.followNewest()),
+);
+watch(
+    () => approvals.value.length,
     () => nextTick(() => scroll.followNewest()),
 );
 

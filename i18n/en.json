@@ -148,6 +148,14 @@
     "translation": "The agent is still replying. Wait, or stop the reply."
   },
   {
+    "id": "agents.no_approval_waiting",
+    "translation": "This action was already approved or declined."
+  },
+  {
+    "id": "agents.approval_not_found",
+    "translation": "This action is no longer waiting for approval."
+  },
+  {
     "id": "agents.agent_unavailable",
     "translation": "This agent is no longer available."
   },

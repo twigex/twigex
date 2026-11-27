@@ -79,7 +79,7 @@ describe("AgentConversation", () => {
         expect(text).toContain("Report writer");
         expect(text).toContain("Write the report");
         expect(text).toContain("Done");
-        expect(text).toContain("search_messages");
+        expect(text).toContain("Used Search messages");
         expect(text).toContain("Working on the next part");
         expect(text).toContain("Stop");
     });

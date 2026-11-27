@@ -181,6 +181,31 @@ func (r *agentRepository) SetThreadReplyStatus(ctx context.Context, threadID str
 	return err
 }
 
+// ChangeThreadReplyStatus changes the status only while it is still
+// fromStatus, and reports whether it did, so two requests cannot both act on
+// the same waiting approval.
+func (r *agentRepository) ChangeThreadReplyStatus(ctx context.Context, threadID string, fromStatus string, toStatus string, updatedAt int64) (bool, error) {
+	result, err := r.Db.ExecContext(ctx,
+		"UPDATE agent_threads SET reply_status = ?, updated_at = ? WHERE id = ? AND reply_status = ?",
+		toStatus,
+		updatedAt,
+		threadID,
+		fromStatus,
+	)
+	if err != nil {
+		return false, err
+	}
+
+	changedRows, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+
+	changed := changedRows == 1
+
+	return changed, nil
+}
+
 func (r *agentRepository) MarkWritingRepliesInterrupted(ctx context.Context, updatedAt int64) error {
 	_, err := r.Db.ExecContext(ctx,
 		"UPDATE agent_threads SET reply_status = ?, updated_at = ? WHERE reply_status = ?",

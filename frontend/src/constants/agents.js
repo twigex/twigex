@@ -13,6 +13,7 @@ const agentReplyStatus = {
     Failed: "failed",
     Stopped: "stopped",
     Interrupted: "interrupted",
+    NeedsApproval: "needs_approval",
 };
 
 const agentEvents = {
@@ -21,6 +22,7 @@ const agentEvents = {
     ToolFinished: "agent_tool_finished",
     ReplyFinished: "agent_reply_finished",
     ReplyFailed: "agent_reply_failed",
+    ApprovalNeeded: "agent_approval_needed",
 };
 
 const agentsFeatureFlag = "Agents";

@@ -235,6 +235,79 @@ func TestMarkWritingRepliesInterrupted(t *testing.T) {
 	}
 }
 
+func TestChangeThreadReplyStatusOnlyFromTheExpectedStatus(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	thread := testThread("user-a", 100)
+	thread.ReplyStatus = model.AgentReplyNeedsApproval
+
+	err := repo.CreateThread(ctx, thread)
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	changed, err := repo.ChangeThreadReplyStatus(ctx, thread.ID, model.AgentReplyNeedsApproval, model.AgentReplyWriting, 200)
+	if err != nil {
+		t.Fatalf("ChangeThreadReplyStatus: %v", err)
+	}
+
+	if !changed {
+		t.Fatalf("want the first change to succeed")
+	}
+
+	changed, err = repo.ChangeThreadReplyStatus(ctx, thread.ID, model.AgentReplyNeedsApproval, model.AgentReplyWriting, 300)
+	if err != nil {
+		t.Fatalf("ChangeThreadReplyStatus: %v", err)
+	}
+
+	if changed {
+		t.Errorf("want the second change refused")
+	}
+
+	got, err := repo.GetThread(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+
+	if got.ReplyStatus != model.AgentReplyWriting || got.UpdatedAt != 200 {
+		t.Errorf("want writing at 200, got %s at %d", got.ReplyStatus, got.UpdatedAt)
+	}
+}
+
+func TestMarkWritingRepliesInterruptedLeavesWaitingApprovals(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	thread := testThread("user-a", 100)
+	thread.ReplyStatus = model.AgentReplyNeedsApproval
+
+	err := repo.CreateThread(ctx, thread)
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	err = repo.MarkWritingRepliesInterrupted(ctx, 500)
+	if err != nil {
+		t.Fatalf("MarkWritingRepliesInterrupted: %v", err)
+	}
+
+	got, err := repo.GetThread(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+
+	if got.ReplyStatus != model.AgentReplyNeedsApproval {
+		t.Errorf("want the approval still waiting, got %s", got.ReplyStatus)
+	}
+}
+
 func TestAddMessagesNumbersThemInOrder(t *testing.T) {
 	db := requireDB(t)
 	resetAgentTables(t)

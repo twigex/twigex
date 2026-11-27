@@ -46,6 +46,7 @@ type App struct {
 	QueryEngine        QueryEngine
 	agentReplies       agentReplyRegistry
 	testAgentProvider  agents.Provider
+	testAgentTools     []agentTool
 }
 
 func (a *App) dbCtx(ctx context.Context) (context.Context, context.CancelFunc) {

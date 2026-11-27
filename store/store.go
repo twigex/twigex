@@ -564,6 +564,7 @@ type PostStore interface {
 	CreateLinkMetadata(metadata model.LinkMetadata) error
 	GetLinkMetadataByHash(hash int64) (*model.LinkMetadata, error)
 	UpdateLinkMetadata(metadata model.LinkMetadata) error
+	SearchForUser(ctx context.Context, userID string, text string, limit int) ([]model.Post, error)
 }
 
 type MigrationStore interface {
@@ -813,6 +814,7 @@ type AgentStore interface {
 	GetThread(ctx context.Context, id string) (*model.AgentThread, error)
 	GetThreadsForUser(ctx context.Context, userID string, limit int) ([]model.AgentThread, error)
 	SetThreadReplyStatus(ctx context.Context, threadID string, status string, updatedAt int64) error
+	ChangeThreadReplyStatus(ctx context.Context, threadID string, fromStatus string, toStatus string, updatedAt int64) (bool, error)
 	MarkWritingRepliesInterrupted(ctx context.Context, updatedAt int64) error
 	AddMessages(ctx context.Context, messages []model.AgentMessage) error
 	GetMessages(ctx context.Context, threadID string) ([]model.AgentMessage, error)

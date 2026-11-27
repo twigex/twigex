@@ -24,9 +24,36 @@ describe("conversationRows", () => {
         expect(rows).toHaveLength(2);
         expect(rows[1].text).toBe("I found nothing.");
         expect(rows[1].toolCalls).toEqual([
-            { id: "c1", toolName: "search_messages", isError: true, running: false },
+            {
+                id: "c1",
+                toolName: "search_messages",
+                isError: true,
+                running: false,
+                waiting: false,
+            },
         ]);
         expect(rows[1].createdAt).toBe(11);
+    });
+
+    it("marks a tool call without a result as waiting", () => {
+        const messages = [
+            { id: "m1", role: "user", text: "Post the summary" },
+            {
+                id: "m2",
+                role: "agent",
+                text: "",
+                tool_calls: [
+                    { id: "c1", tool_name: "read_channel_messages" },
+                    { id: "c2", tool_name: "post_message" },
+                ],
+            },
+            { id: "m3", role: "tool_result", text: "[]", tool_call_id: "c1" },
+        ];
+
+        const toolCalls = conversationRows(messages)[1].toolCalls;
+
+        expect(toolCalls[0].waiting).toBe(false);
+        expect(toolCalls[1].waiting).toBe(true);
     });
 
     it("keeps separate user messages as separate rows", () => {

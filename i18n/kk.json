@@ -148,6 +148,14 @@
     "translation": "Агент әлі жауап беріп жатыр. Күтіңіз немесе жауапты тоқтатыңыз."
   },
   {
+    "id": "agents.no_approval_waiting",
+    "translation": "Бұл әрекет бұрыннан мақұлданған немесе қабылданбаған."
+  },
+  {
+    "id": "agents.approval_not_found",
+    "translation": "Бұл әрекет енді мақұлдауды күтпейді."
+  },
+  {
     "id": "agents.agent_unavailable",
     "translation": "Бұл агент енді қолжетімді емес."
   },
