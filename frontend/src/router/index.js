@@ -347,6 +347,16 @@ const routes = [
             },
 
             {
+                path: "chat/agents/:threadId?",
+                name: "chat-agents",
+                meta: {
+                    requireAuth: true,
+                    section: "chat",
+                },
+                component: () => import("@/views/Chat/AgentsView.vue"),
+            },
+
+            {
                 path: "chat/:chatId?",
                 name: "chat",
                 redirect: {
@@ -485,6 +495,15 @@ const routes = [
                             requireAdmin: true,
                         },
                         component: MetadataView,
+                    },
+                    {
+                        path: "agents",
+                        name: "agents-settings",
+                        meta: {
+                            requireAuth: true,
+                            requireAdmin: true,
+                        },
+                        component: () => import("@/views/Settings/AgentsSettingsView.vue"),
                     },
                     {
                         path: "office",

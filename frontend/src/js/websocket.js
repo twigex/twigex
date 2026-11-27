@@ -8,6 +8,7 @@ import { useNotificationsStore } from "@/store/notifications";
 import { useMeetingsStore } from "@/store/meetings";
 import { useCallsStore } from "@/store/calls";
 import { useAlertStore } from "@/store/alerts";
+import { useAgentsStore } from "@/store/agents";
 import useChatOperations from "@/composables/chat/useChatOperations";
 import useNotificationOperations from "../composables/useNotifications";
 import notificationService from "@/services/notificationService";
@@ -16,6 +17,7 @@ import userService from "@/services/userService";
 import constructNotificationMessage, { postNotificationText } from "@/utils/notifications.js";
 import { toDisplayText } from "@/utils/mentions";
 import { postFetchDirection, channelTypes } from "@/constants/channels";
+import { agentEvents } from "@/constants/agents";
 
 var router = null;
 var route = null;
@@ -280,6 +282,13 @@ export function handleEvent(msg) {
             break;
         case "link_preview_update":
             handleLinkPreviewUpdate(msg);
+            break;
+        case agentEvents.ReplyText:
+        case agentEvents.ToolStarted:
+        case agentEvents.ToolFinished:
+        case agentEvents.ReplyFinished:
+        case agentEvents.ReplyFailed:
+            useAgentsStore().handleReplyEvent(msg.event, msg.data);
             break;
         default:
             return;

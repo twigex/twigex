@@ -25,6 +25,7 @@ type EnvLockedSettings struct {
 	LinkPreview bool
 	LDAP        bool
 	License     bool
+	Agents      bool
 }
 
 type ConfigStore struct {

@@ -121,6 +121,7 @@ import {
     ChatBubbleLeftRightIcon,
     GlobeEuropeAfricaIcon,
     DocumentTextIcon,
+    SparklesIcon,
     CircleStackIcon,
     IdentificationIcon,
     KeyIcon,
@@ -245,6 +246,11 @@ const adminNavigation = computed(() => {
                 name: t.value("settings.navigation.office"),
                 path: "office-settings",
                 icon: DocumentTextIcon,
+            },
+            {
+                name: t.value("settings.navigation.agents"),
+                path: "agents-settings",
+                icon: SparklesIcon,
             },
             {
                 name: t.value("settings.navigation.storage"),

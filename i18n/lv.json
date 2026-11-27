@@ -152,6 +152,22 @@
     "translation": "Šis aģents vairs nav pieejams."
   },
   {
+    "id": "agents.api_key_needed",
+    "translation": "Ievadiet API atslēgu vēlreiz: tā tiek saglabāta tikai tad, ja pakalpojuma veids un adrese nemainās."
+  },
+  {
+    "id": "agents.invalid_provider",
+    "translation": "Pārbaudiet pakalpojuma sniedzēju: tam vajadzīgs nosaukums, zināms veids, derīga tīmekļa adrese, kur tā nepieciešama, un vismaz viens modelis."
+  },
+  {
+    "id": "agents.models_failed",
+    "translation": "Neizdevās ielādēt modeļus. Pārbaudiet adresi un API atslēgu."
+  },
+  {
+    "id": "agents.invalid_limits",
+    "translation": "Pārbaudiet ierobežojumus: soļi 1–50, tokeni 1000–10 000 000, laiks 10–3600 sekundes."
+  },
+  {
     "id": "graph.disabled",
     "translation": "Zināšanu grafs nav ieslēgts."
   },

@@ -22,6 +22,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <li>
                         <ChatNavigationDirectMessages />
                     </li>
+                    <li v-if="settingsStore.isFeatureEnabled(agentsFeatureFlag)">
+                        <ChatNavigationAgents />
+                    </li>
                     <li v-if="archivedChannels.length">
                         <ChatNavigationArchived />
                     </li>
@@ -59,10 +62,13 @@ import ChatNavigationChannels from "@/components/Chat/Navigation/ChatNavigationC
 import ChatNavigationDirectMessages from "@/components/Chat/Navigation/ChatNavigationDirectMessages.vue";
 import ChatNavigationMini from "@/components/Chat/Navigation/ChatNavigationMini.vue";
 import ChatNavigationArchived from "@/components/Chat/Navigation/ChatNavigationArchived.vue";
+import ChatNavigationAgents from "@/components/Chat/Navigation/ChatNavigationAgents.vue";
 import { useChatNavigation } from "@/composables/chat/useChatNavigation";
 import { useUsers } from "@/composables/useUser";
 import { useChannelsStore } from "@/store/channels";
 import { useMeetingsStore } from "@/store/meetings";
+import { useSettingsStore } from "@/store/settings";
+import { agentsFeatureFlag } from "@/constants/agents";
 import { useChannelManagement } from "@/composables/chat/useChannelManagement";
 
 defineProps({
@@ -82,6 +88,7 @@ useUsers(() =>
         .flatMap((c) => (c.channel_members ?? []).map((m) => m.user_id)),
 );
 const meetingsStore = useMeetingsStore();
+const settingsStore = useSettingsStore();
 const {
     channelRenameDialog,
     channelToRename,
