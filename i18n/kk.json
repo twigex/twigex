@@ -100,6 +100,58 @@
     "translation": "Синхрондауды бастау мүмкін болмады."
   },
   {
+    "id": "agents.disabled",
+    "translation": "Агенттер қосылмаған."
+  },
+  {
+    "id": "agents.forbidden",
+    "translation": "Бұл агентті өзгертуге рұқсатыңыз жоқ."
+  },
+  {
+    "id": "agents.get_failed",
+    "translation": "Агенттерді жүктеу мүмкін болмады."
+  },
+  {
+    "id": "agents.save_failed",
+    "translation": "Өзгерісті сақтау мүмкін болмады."
+  },
+  {
+    "id": "agents.not_found",
+    "translation": "Агент табылмады."
+  },
+  {
+    "id": "agents.thread_not_found",
+    "translation": "Әңгіме табылмады."
+  },
+  {
+    "id": "agents.invalid_name",
+    "translation": "255 таңбаға дейінгі атау енгізіңіз."
+  },
+  {
+    "id": "agents.instructions_too_long",
+    "translation": "Нұсқаулар 20 000 таңбаға дейін болуы мүмкін."
+  },
+  {
+    "id": "agents.model_not_allowed",
+    "translation": "Әкімші рұқсат еткен модельді таңдаңыз."
+  },
+  {
+    "id": "agents.unknown_tool",
+    "translation": "Таңдалған құралдардың бірі жоқ."
+  },
+  {
+    "id": "agents.invalid_message",
+    "translation": "20 000 таңбаға дейінгі хабарлама енгізіңіз."
+  },
+  {
+    "id": "agents.reply_in_progress",
+    "translation": "Агент әлі жауап беріп жатыр. Күтіңіз немесе жауапты тоқтатыңыз."
+  },
+  {
+    "id": "agents.agent_unavailable",
+    "translation": "Бұл агент енді қолжетімді емес."
+  },
+  {
     "id": "graph.disabled",
     "translation": "Білім графы қосылмаған."
   },

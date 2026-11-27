@@ -57,6 +57,8 @@ func startServer(cmd *cobra.Command, args []string) {
 		a.ClearGraphBuilt()
 	}
 
+	a.MarkInterruptedAgentReplies()
+
 	a.DoAppMigrations()
 
 	a.RecordVersion()

@@ -100,6 +100,58 @@
     "translation": "Sinhronizāciju nevarēja sākt."
   },
   {
+    "id": "agents.disabled",
+    "translation": "Aģenti nav ieslēgti."
+  },
+  {
+    "id": "agents.forbidden",
+    "translation": "Jums nav atļaujas mainīt šo aģentu."
+  },
+  {
+    "id": "agents.get_failed",
+    "translation": "Aģentus nevarēja ielādēt."
+  },
+  {
+    "id": "agents.save_failed",
+    "translation": "Izmaiņas nevarēja saglabāt."
+  },
+  {
+    "id": "agents.not_found",
+    "translation": "Aģents nav atrasts."
+  },
+  {
+    "id": "agents.thread_not_found",
+    "translation": "Saruna nav atrasta."
+  },
+  {
+    "id": "agents.invalid_name",
+    "translation": "Ievadiet nosaukumu līdz 255 rakstzīmēm."
+  },
+  {
+    "id": "agents.instructions_too_long",
+    "translation": "Norādījumi var būt līdz 20 000 rakstzīmēm."
+  },
+  {
+    "id": "agents.model_not_allowed",
+    "translation": "Izvēlieties modeli, ko atļāvis administrators."
+  },
+  {
+    "id": "agents.unknown_tool",
+    "translation": "Viens no izvēlētajiem rīkiem neeksistē."
+  },
+  {
+    "id": "agents.invalid_message",
+    "translation": "Ievadiet ziņu līdz 20 000 rakstzīmēm."
+  },
+  {
+    "id": "agents.reply_in_progress",
+    "translation": "Aģents vēl atbild. Pagaidiet vai apturiet atbildi."
+  },
+  {
+    "id": "agents.agent_unavailable",
+    "translation": "Šis aģents vairs nav pieejams."
+  },
+  {
     "id": "graph.disabled",
     "translation": "Zināšanu grafs nav ieslēgts."
   },

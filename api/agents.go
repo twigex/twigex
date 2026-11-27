@@ -1,0 +1,213 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package api
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/gorilla/mux"
+	"github.com/twigex/twigex/model"
+)
+
+func (a *API) initAgents() {
+	a.BaseRoutes.Agents.HandleFunc("", a.getAgents).Methods("GET")
+	a.BaseRoutes.Agents.HandleFunc("", a.createAgent).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/models", a.getAgentProviderChoices).Methods("GET")
+	a.BaseRoutes.Agents.HandleFunc("/threads", a.getAgentThreads).Methods("GET")
+	a.BaseRoutes.Agents.HandleFunc("/threads", a.createAgentThread).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.getAgentThreadMessages).Methods("GET")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.sendAgentMessage).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/stop", a.stopAgentReply).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/{id}", a.updateAgent).Methods("PUT")
+	a.BaseRoutes.Agents.HandleFunc("/{id}", a.deleteAgent).Methods("DELETE")
+
+	a.BaseRoutes.Agents.Use(a.RequireSession)
+	a.BaseRoutes.Agents.Use(a.RequireCSRF)
+}
+
+func (a *API) getAgents(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	agents, appErr := a.app.GetAgents(r.Context(), *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, agents)
+}
+
+func (a *API) createAgent(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var input model.AgentInput
+	if !decodeBody(w, r, &input) {
+		return
+	}
+
+	agent, appErr := a.app.CreateAgent(r.Context(), *user, input)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, agent)
+}
+
+func (a *API) updateAgent(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var input model.AgentInput
+	if !decodeBody(w, r, &input) {
+		return
+	}
+
+	agent, appErr := a.app.UpdateAgent(r.Context(), *user, mux.Vars(r)["id"], input)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, agent)
+}
+
+func (a *API) deleteAgent(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	appErr = a.app.DeleteAgent(r.Context(), *user, mux.Vars(r)["id"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getAgentProviderChoices(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	choices, appErr := a.app.GetAgentProviderChoices(*user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, choices)
+}
+
+func (a *API) getAgentThreads(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	threads, appErr := a.app.GetAgentThreads(r.Context(), *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, threads)
+}
+
+func (a *API) createAgentThread(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var input model.AgentThreadInput
+	if !decodeBody(w, r, &input) {
+		return
+	}
+
+	thread, appErr := a.app.CreateAgentThread(r.Context(), *user, input)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, thread)
+}
+
+func (a *API) getAgentThreadMessages(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	beforePosition, err := strconv.Atoi(r.URL.Query().Get("before"))
+	if err != nil {
+		beforePosition = 0
+	}
+
+	threadMessages, appErr := a.app.GetAgentThreadMessages(r.Context(), *user, mux.Vars(r)["id"], beforePosition)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, threadMessages)
+}
+
+func (a *API) sendAgentMessage(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var input model.AgentMessageInput
+	if !decodeBody(w, r, &input) {
+		return
+	}
+
+	message, appErr := a.app.SendAgentMessage(r.Context(), *user, mux.Vars(r)["id"], input)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, message)
+}
+
+func (a *API) stopAgentReply(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	appErr = a.app.StopAgentReply(r.Context(), *user, mux.Vars(r)["id"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}

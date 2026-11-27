@@ -19,6 +19,7 @@ import (
 	"github.com/twigex/twigex/model"
 
 	lksdk "github.com/livekit/server-sdk-go"
+	"github.com/twigex/twigex/internal/agents"
 	"github.com/twigex/twigex/internal/filestore"
 	"github.com/twigex/twigex/internal/i18n"
 	"github.com/twigex/twigex/internal/klipy"
@@ -43,6 +44,8 @@ type App struct {
 	LiveKit            *liveKitRooms
 	directCalls        directCallRegistry
 	QueryEngine        QueryEngine
+	agentReplies       agentReplyRegistry
+	testAgentProvider  agents.Provider
 }
 
 func (a *App) dbCtx(ctx context.Context) (context.Context, context.CancelFunc) {

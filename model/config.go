@@ -33,6 +33,7 @@ type ServerConfig struct {
 	AuthSettings     AuthSettings
 	LDAPSettings     LDAPSettings
 	PasswordSettings PasswordSettings
+	AgentSettings    AgentSettings
 
 	FeatureFlags FeatureFlags
 }
@@ -490,19 +491,59 @@ func (s *PasswordSettings) SetDefaults() {
 	}
 }
 
+type AgentSettings struct {
+	Providers           []AIProvider
+	MaxStepsPerReply    *int
+	MaxTokensPerReply   *int
+	ReplyTimeoutSeconds *int
+}
+
+func (s *AgentSettings) SetDefaults() {
+	if s.Providers == nil {
+		s.Providers = []AIProvider{}
+	}
+
+	if s.MaxStepsPerReply == nil {
+		s.MaxStepsPerReply = NewInt(25)
+	}
+
+	if s.MaxTokensPerReply == nil {
+		s.MaxTokensPerReply = NewInt(500000)
+	}
+
+	if s.ReplyTimeoutSeconds == nil {
+		s.ReplyTimeoutSeconds = NewInt(600)
+	}
+}
+
+type AIProvider struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	BaseURL string   `json:"base_url"`
+	APIKey  string   `json:"-"`
+	Models  []string `json:"models"`
+}
+
 type FeatureFlags struct {
 	KnowledgeGraph *bool
+	Agents         *bool
 }
 
 func (f *FeatureFlags) SetDefaults() {
 	if f.KnowledgeGraph == nil {
 		f.KnowledgeGraph = NewBool(false)
 	}
+
+	if f.Agents == nil {
+		f.Agents = NewBool(false)
+	}
 }
 
 func (f *FeatureFlags) ByName() map[string]bool {
 	flags := map[string]bool{
 		"KnowledgeGraph": *f.KnowledgeGraph,
+		"Agents":         *f.Agents,
 	}
 
 	return flags
@@ -534,6 +575,7 @@ func (c *ServerConfig) SetDefaults() {
 	c.AuthSettings.SetDefaults()
 	c.LDAPSettings.SetDefaults()
 	c.PasswordSettings.SetDefaults()
+	c.AgentSettings.SetDefaults()
 
 	c.FeatureFlags.SetDefaults()
 }

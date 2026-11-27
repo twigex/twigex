@@ -100,6 +100,58 @@
     "translation": "Nie udało się rozpocząć synchronizacji."
   },
   {
+    "id": "agents.disabled",
+    "translation": "Agenci nie są włączeni."
+  },
+  {
+    "id": "agents.forbidden",
+    "translation": "Nie masz uprawnień do zmiany tego agenta."
+  },
+  {
+    "id": "agents.get_failed",
+    "translation": "Nie udało się wczytać agentów."
+  },
+  {
+    "id": "agents.save_failed",
+    "translation": "Nie udało się zapisać zmian."
+  },
+  {
+    "id": "agents.not_found",
+    "translation": "Nie znaleziono agenta."
+  },
+  {
+    "id": "agents.thread_not_found",
+    "translation": "Nie znaleziono rozmowy."
+  },
+  {
+    "id": "agents.invalid_name",
+    "translation": "Wpisz nazwę o długości do 255 znaków."
+  },
+  {
+    "id": "agents.instructions_too_long",
+    "translation": "Instrukcje mogą mieć do 20 000 znaków."
+  },
+  {
+    "id": "agents.model_not_allowed",
+    "translation": "Wybierz model dopuszczony przez administratora."
+  },
+  {
+    "id": "agents.unknown_tool",
+    "translation": "Jedno z wybranych narzędzi nie istnieje."
+  },
+  {
+    "id": "agents.invalid_message",
+    "translation": "Wpisz wiadomość o długości do 20 000 znaków."
+  },
+  {
+    "id": "agents.reply_in_progress",
+    "translation": "Agent wciąż odpowiada. Poczekaj lub zatrzymaj odpowiedź."
+  },
+  {
+    "id": "agents.agent_unavailable",
+    "translation": "Ten agent nie jest już dostępny."
+  },
+  {
     "id": "graph.disabled",
     "translation": "Graf wiedzy nie jest włączony."
   },
