@@ -17,6 +17,9 @@ func (a *API) initSettings() {
 	a.BaseRoutes.Settings.HandleFunc("/email-server", a.updateEmailServer).Methods("POST")
 	a.BaseRoutes.Settings.HandleFunc("/office", a.getOfficeSettings).Methods("GET")
 	a.BaseRoutes.Settings.HandleFunc("/office", a.updateOfficeSettings).Methods("POST")
+	a.BaseRoutes.Settings.HandleFunc("/agents", a.getAgentSettings).Methods("GET")
+	a.BaseRoutes.Settings.HandleFunc("/agents", a.updateAgentSettings).Methods("POST")
+	a.BaseRoutes.Settings.HandleFunc("/agents/models", a.listAgentProviderModels).Methods("POST")
 	a.BaseRoutes.Settings.HandleFunc("/email-server/connection", a.testEmailServerConnection).Methods("POST")
 	a.BaseRoutes.Settings.HandleFunc("/password-policy", a.getSecuritySettings).Methods("GET")
 	a.BaseRoutes.Settings.HandleFunc("/password-policy", a.updateSecuritySettings).Methods("POST")
@@ -463,6 +466,64 @@ func (a *API) updateOfficeSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getAgentSettings(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	settings, appErr := a.app.GetAgentSettings(*user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, settings)
+}
+
+func (a *API) updateAgentSettings(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	settings := model.AgentAdminSettings{}
+	if !decodeBody(w, r, &settings) {
+		return
+	}
+
+	appErr = a.app.UpdateAgentSettings(*user, settings)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) listAgentProviderModels(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	provider := model.AgentProviderSettings{}
+	if !decodeBody(w, r, &provider) {
+		return
+	}
+
+	models, appErr := a.app.ListAgentProviderModels(r.Context(), *user, provider)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]any{"models": models})
 }
 
 func (a *API) testEmailServerConnection(w http.ResponseWriter, r *http.Request) {

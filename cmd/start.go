@@ -58,6 +58,7 @@ func startServer(cmd *cobra.Command, args []string) {
 	}
 
 	a.MarkInterruptedAgentReplies()
+	a.CheckAgentProviders()
 
 	a.DoAppMigrations()
 

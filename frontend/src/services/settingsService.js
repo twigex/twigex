@@ -80,6 +80,15 @@ const settingsService = {
     updateOfficeSettings(data) {
         return axios.post("/settings/office", data);
     },
+    getAgentSettings() {
+        return axios.get("/settings/agents");
+    },
+    updateAgentSettings(data) {
+        return axios.post("/settings/agents", data);
+    },
+    listAgentProviderModels(provider) {
+        return axios.post("/settings/agents/models", provider);
+    },
 
     getLanguageSettings() {
         return axios.get("/settings/language");

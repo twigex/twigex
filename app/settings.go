@@ -522,6 +522,13 @@ func (a *App) LoadSystemSettings() error {
 		}
 	}
 
+	if !a.ConfigStore.EnvLocked.Agents {
+		err = loadAgentSettings(all, encryptKey, cfg)
+		if err != nil {
+			return err
+		}
+	}
+
 	if !a.ConfigStore.EnvLocked.Office {
 		if v := all["office.enabled"]; v != "" {
 			b := parse.Bool(v, false)

@@ -107,3 +107,23 @@ type AgentProviderChoice struct {
 	Name   string   `json:"name"`
 	Models []string `json:"models"`
 }
+
+const AgentAPIKeyUnchanged = "********"
+
+type AgentAdminSettings struct {
+	Enabled             bool                    `json:"enabled"`
+	Providers           []AgentProviderSettings `json:"providers"`
+	MaxStepsPerReply    int                     `json:"max_steps_per_reply"`
+	MaxTokensPerReply   int                     `json:"max_tokens_per_reply"`
+	ReplyTimeoutSeconds int                     `json:"reply_timeout_seconds"`
+	EnvLocked           bool                    `json:"env_locked"`
+}
+
+type AgentProviderSettings struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	BaseURL string   `json:"base_url"`
+	APIKey  string   `json:"api_key"`
+	Models  []string `json:"models"`
+}
