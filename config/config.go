@@ -75,6 +75,7 @@ func (c *ConfigStore) loadEnvVariables() {
 	c.loadOfficeSettings()
 	c.loadChannelSettings()
 	c.loadLDAPSettings()
+	c.loadAgentSettings()
 	c.loadFeatureFlags()
 	c.computeEnvLocked()
 }
@@ -159,8 +160,36 @@ func (c *ConfigStore) loadChannelSettings() {
 	setStr(&c.Config.ChannelSettings.KlipyGIF.APIKey, "TWIGEX_CHANNEL_GIF_API_KEY")
 }
 
+func (c *ConfigStore) loadAgentSettings() {
+	setInt(&c.Config.AgentSettings.MaxStepsPerReply, "TWIGEX_AGENTS_MAX_STEPS_PER_REPLY")
+	setInt(&c.Config.AgentSettings.MaxTokensPerReply, "TWIGEX_AGENTS_MAX_TOKENS_PER_REPLY")
+	setInt(&c.Config.AgentSettings.ReplyTimeoutSeconds, "TWIGEX_AGENTS_REPLY_TIMEOUT_SECONDS")
+
+	kind := os.Getenv("TWIGEX_AGENTS_PROVIDER_KIND")
+	if kind == "" {
+		return
+	}
+
+	provider := model.AIProvider{
+		ID:      "env",
+		Name:    os.Getenv("TWIGEX_AGENTS_PROVIDER_NAME"),
+		Kind:    kind,
+		BaseURL: os.Getenv("TWIGEX_AGENTS_PROVIDER_BASE_URL"),
+		APIKey:  os.Getenv("TWIGEX_AGENTS_PROVIDER_API_KEY"),
+	}
+
+	if provider.Name == "" {
+		provider.Name = kind
+	}
+
+	setStrSlice(&provider.Models, "TWIGEX_AGENTS_PROVIDER_MODELS")
+
+	c.Config.AgentSettings.Providers = []model.AIProvider{provider}
+}
+
 func (c *ConfigStore) loadFeatureFlags() {
 	setBool(&c.Config.FeatureFlags.KnowledgeGraph, "TWIGEX_FEATURE_KNOWLEDGE_GRAPH")
+	setBool(&c.Config.FeatureFlags.Agents, "TWIGEX_FEATURE_AGENTS")
 }
 
 func (c *ConfigStore) loadLDAPSettings() {

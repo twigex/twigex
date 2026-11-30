@@ -1,0 +1,364 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package sqlstore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+
+	"github.com/twigex/twigex/model"
+)
+
+func resetAgentTables(t *testing.T) {
+	cleanTables(t,
+		"agents",
+		"agent_threads",
+		"agent_messages",
+	)
+}
+
+func testAgent(name string, createdBy string, isSystem bool) model.Agent {
+	return model.Agent{
+		ID:            model.NewID(),
+		Name:          name,
+		Instructions:  "Be brief.",
+		ProviderID:    "openrouter-main",
+		Model:         "test-model",
+		ToolOverrides: map[string]bool{"search_messages": false},
+		IsSystem:      isSystem,
+		CreatedBy:     createdBy,
+		CreatedAt:     100,
+		UpdatedAt:     100,
+	}
+}
+
+func testThread(userID string, updatedAt int64) model.AgentThread {
+	return model.AgentThread{
+		ID:          model.NewID(),
+		AgentID:     model.NewID(),
+		UserID:      userID,
+		Title:       "Weekly report",
+		ReplyStatus: model.AgentReplyReady,
+		CreatedAt:   updatedAt,
+		UpdatedAt:   updatedAt,
+	}
+}
+
+func TestCreateAndGetAgent(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+	agent := testAgent("Report writer", "user-a", false)
+
+	err := repo.CreateAgent(ctx, agent)
+	if err != nil {
+		t.Fatalf("CreateAgent: %v", err)
+	}
+
+	got, err := repo.GetAgent(ctx, agent.ID)
+	if err != nil {
+		t.Fatalf("GetAgent: %v", err)
+	}
+
+	if got.Name != agent.Name || got.Instructions != agent.Instructions || got.Model != agent.Model {
+		t.Errorf("want %+v, got %+v", agent, got)
+	}
+
+	if len(got.ToolOverrides) != 1 || got.ToolOverrides["search_messages"] {
+		t.Errorf("want search_messages switched off, got %v", got.ToolOverrides)
+	}
+}
+
+func TestGetAgentMissing(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+
+	_, err := repo.GetAgent(context.Background(), "missing")
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("want sql.ErrNoRows, got %v", err)
+	}
+}
+
+func TestGetAgentsForUserShowsOwnAndSystemAgents(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	own := testAgent("Mine", "user-a", false)
+	system := testAgent("Company helper", "admin", true)
+	someoneElses := testAgent("Not mine", "user-b", false)
+	deleted := testAgent("Deleted", "user-a", false)
+
+	for _, agent := range []model.Agent{own, system, someoneElses, deleted} {
+		err := repo.CreateAgent(ctx, agent)
+		if err != nil {
+			t.Fatalf("CreateAgent: %v", err)
+		}
+	}
+
+	err := repo.DeleteAgent(ctx, deleted.ID, 200)
+	if err != nil {
+		t.Fatalf("DeleteAgent: %v", err)
+	}
+
+	agents, err := repo.GetAgentsForUser(ctx, "user-a")
+	if err != nil {
+		t.Fatalf("GetAgentsForUser: %v", err)
+	}
+
+	if len(agents) != 2 {
+		t.Fatalf("want 2 agents, got %d: %+v", len(agents), agents)
+	}
+
+	if agents[0].ID != system.ID || agents[1].ID != own.ID {
+		t.Errorf("want the system agent first, then the user's own, got %s, %s", agents[0].Name, agents[1].Name)
+	}
+}
+
+func TestUpdateAgent(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+	agent := testAgent("Old name", "user-a", false)
+
+	err := repo.CreateAgent(ctx, agent)
+	if err != nil {
+		t.Fatalf("CreateAgent: %v", err)
+	}
+
+	agent.Name = "New name"
+	agent.ToolOverrides = map[string]bool{}
+	agent.Limits = model.AgentLimits{MaxSteps: 5, MaxTokens: 20000, TimeoutSeconds: 60}
+	agent.UpdatedAt = 300
+
+	err = repo.UpdateAgent(ctx, agent)
+	if err != nil {
+		t.Fatalf("UpdateAgent: %v", err)
+	}
+
+	got, err := repo.GetAgent(ctx, agent.ID)
+	if err != nil {
+		t.Fatalf("GetAgent: %v", err)
+	}
+
+	if got.Name != "New name" || len(got.ToolOverrides) != 0 || got.UpdatedAt != 300 {
+		t.Errorf("unexpected agent after update: %+v", got)
+	}
+
+	if got.Limits != agent.Limits {
+		t.Errorf("want limits %+v, got %+v", agent.Limits, got.Limits)
+	}
+}
+
+func TestGetThreadsForUserNewestFirst(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	older := testThread("user-a", 100)
+	newer := testThread("user-a", 200)
+	otherUser := testThread("user-b", 300)
+
+	for _, thread := range []model.AgentThread{older, newer, otherUser} {
+		err := repo.CreateThread(ctx, thread)
+		if err != nil {
+			t.Fatalf("CreateThread: %v", err)
+		}
+	}
+
+	threads, err := repo.GetThreadsForUser(ctx, "user-a", 50)
+	if err != nil {
+		t.Fatalf("GetThreadsForUser: %v", err)
+	}
+
+	if len(threads) != 2 {
+		t.Fatalf("want 2 threads, got %d", len(threads))
+	}
+
+	if threads[0].ID != newer.ID || threads[1].ID != older.ID {
+		t.Errorf("want the newest thread first")
+	}
+}
+
+func TestMarkWritingRepliesInterrupted(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	writing := testThread("user-a", 100)
+	writing.ReplyStatus = model.AgentReplyWriting
+	ready := testThread("user-a", 100)
+
+	for _, thread := range []model.AgentThread{writing, ready} {
+		err := repo.CreateThread(ctx, thread)
+		if err != nil {
+			t.Fatalf("CreateThread: %v", err)
+		}
+	}
+
+	err := repo.MarkWritingRepliesInterrupted(ctx, 500)
+	if err != nil {
+		t.Fatalf("MarkWritingRepliesInterrupted: %v", err)
+	}
+
+	gotWriting, err := repo.GetThread(ctx, writing.ID)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+
+	if gotWriting.ReplyStatus != model.AgentReplyInterrupted {
+		t.Errorf("want %s, got %s", model.AgentReplyInterrupted, gotWriting.ReplyStatus)
+	}
+
+	gotReady, err := repo.GetThread(ctx, ready.ID)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+
+	if gotReady.ReplyStatus != model.AgentReplyReady {
+		t.Errorf("want the ready thread untouched, got %s", gotReady.ReplyStatus)
+	}
+}
+
+func TestAddMessagesNumbersThemInOrder(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+	thread := testThread("user-a", 100)
+
+	err := repo.CreateThread(ctx, thread)
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	firstBatch := []model.AgentMessage{
+		{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleUser, Text: "Hello", CreatedAt: 100},
+	}
+
+	secondBatch := []model.AgentMessage{
+		{
+			ID:       model.NewID(),
+			ThreadID: thread.ID,
+			Role:     model.AgentRoleAgent,
+			ToolCalls: []model.AgentToolCall{
+				{ID: "call-1", ToolName: "search_messages", InputJSON: `{"query":"budget"}`},
+			},
+			InputTokens:  10,
+			OutputTokens: 5,
+			CreatedAt:    101,
+		},
+		{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleToolResult, Text: "no results", ToolCallID: "call-1", IsError: true, CreatedAt: 101},
+		{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleAgent, Text: "Nothing found.", CreatedAt: 101},
+	}
+
+	err = repo.AddMessages(ctx, firstBatch)
+	if err != nil {
+		t.Fatalf("AddMessages first batch: %v", err)
+	}
+
+	err = repo.AddMessages(ctx, secondBatch)
+	if err != nil {
+		t.Fatalf("AddMessages second batch: %v", err)
+	}
+
+	messages, err := repo.GetMessages(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("GetMessages: %v", err)
+	}
+
+	if len(messages) != 4 {
+		t.Fatalf("want 4 messages, got %d", len(messages))
+	}
+
+	for index, message := range messages {
+		if message.Position != index {
+			t.Errorf("message %d: want position %d, got %d", index, index, message.Position)
+		}
+	}
+
+	toolCallMessage := messages[1]
+	if len(toolCallMessage.ToolCalls) != 1 || toolCallMessage.ToolCalls[0].InputJSON != `{"query":"budget"}` {
+		t.Errorf("want the tool call kept, got %+v", toolCallMessage.ToolCalls)
+	}
+
+	if toolCallMessage.InputTokens != 10 || toolCallMessage.OutputTokens != 5 {
+		t.Errorf("want tokens 10/5, got %d/%d", toolCallMessage.InputTokens, toolCallMessage.OutputTokens)
+	}
+
+	toolResult := messages[2]
+	if toolResult.ToolCallID != "call-1" || !toolResult.IsError {
+		t.Errorf("unexpected tool result: %+v", toolResult)
+	}
+
+	if messages[3].Text != "Nothing found." {
+		t.Errorf("want the answer last, got %q", messages[3].Text)
+	}
+}
+
+func TestGetMessagePageNewestFirstThenOlder(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+	thread := testThread("user-a", 100)
+
+	err := repo.CreateThread(ctx, thread)
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	messages := []model.AgentMessage{}
+
+	for index := range 5 {
+		message := model.AgentMessage{
+			ID:        model.NewID(),
+			ThreadID:  thread.ID,
+			Role:      model.AgentRoleUser,
+			Text:      "message",
+			CreatedAt: int64(100 + index),
+		}
+
+		messages = append(messages, message)
+	}
+
+	err = repo.AddMessages(ctx, messages)
+	if err != nil {
+		t.Fatalf("AddMessages: %v", err)
+	}
+
+	newest, err := repo.GetMessagePage(ctx, thread.ID, 0, 2)
+	if err != nil {
+		t.Fatalf("GetMessagePage newest: %v", err)
+	}
+
+	if len(newest) != 2 || newest[0].Position != 3 || newest[1].Position != 4 {
+		t.Fatalf("want positions 3 and 4, oldest first, got %+v", newest)
+	}
+
+	older, err := repo.GetMessagePage(ctx, thread.ID, 3, 2)
+	if err != nil {
+		t.Fatalf("GetMessagePage older: %v", err)
+	}
+
+	if len(older) != 2 || older[0].Position != 1 || older[1].Position != 2 {
+		t.Fatalf("want positions 1 and 2, got %+v", older)
+	}
+}

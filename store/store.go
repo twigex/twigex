@@ -43,6 +43,7 @@ type Store struct {
 	OIDC           OIDCProviderStore
 	Groups         GroupStore
 	Graph          GraphStore
+	Agents         AgentStore
 }
 
 const (
@@ -193,6 +194,7 @@ func NewNewStore(c *model.ServerConfig) (*Store, error) {
 		}
 
 		graph := sqlstore.NewGraphRepository(db)
+		agents := sqlstore.NewAgentRepository(db)
 
 		return &Store{
 			DB:             db,
@@ -219,6 +221,7 @@ func NewNewStore(c *model.ServerConfig) (*Store, error) {
 			OIDC:           oidc,
 			Groups:         groups,
 			Graph:          graph,
+			Agents:         agents,
 		}, nil
 	}
 
@@ -798,4 +801,20 @@ type GroupStore interface {
 	GetSharesForFile(ctx context.Context, fileID string) ([]model.SharedGroup, error)
 	GetIDsForUser(ctx context.Context, userID string) ([]string, error)
 	GetRolesForUser(ctx context.Context, userID string) ([]string, error)
+}
+
+type AgentStore interface {
+	CreateAgent(ctx context.Context, agent model.Agent) error
+	UpdateAgent(ctx context.Context, agent model.Agent) error
+	DeleteAgent(ctx context.Context, id string, deletedAt int64) error
+	GetAgent(ctx context.Context, id string) (*model.Agent, error)
+	GetAgentsForUser(ctx context.Context, userID string) ([]model.Agent, error)
+	CreateThread(ctx context.Context, thread model.AgentThread) error
+	GetThread(ctx context.Context, id string) (*model.AgentThread, error)
+	GetThreadsForUser(ctx context.Context, userID string, limit int) ([]model.AgentThread, error)
+	SetThreadReplyStatus(ctx context.Context, threadID string, status string, updatedAt int64) error
+	MarkWritingRepliesInterrupted(ctx context.Context, updatedAt int64) error
+	AddMessages(ctx context.Context, messages []model.AgentMessage) error
+	GetMessages(ctx context.Context, threadID string) ([]model.AgentMessage, error)
+	GetMessagePage(ctx context.Context, threadID string, beforePosition int, limit int) ([]model.AgentMessage, error)
 }

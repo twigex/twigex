@@ -1,0 +1,109 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package model
+
+const (
+	AgentRoleUser       = "user"
+	AgentRoleAgent      = "agent"
+	AgentRoleToolResult = "tool_result"
+)
+
+const (
+	AgentEventReplyText     = "agent_reply_text"
+	AgentEventToolStarted   = "agent_tool_started"
+	AgentEventToolFinished  = "agent_tool_finished"
+	AgentEventReplyFinished = "agent_reply_finished"
+	AgentEventReplyFailed   = "agent_reply_failed"
+)
+
+const (
+	AgentReplyReady       = "ready"
+	AgentReplyWriting     = "writing"
+	AgentReplyFailed      = "failed"
+	AgentReplyStopped     = "stopped"
+	AgentReplyInterrupted = "interrupted"
+)
+
+type Agent struct {
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Instructions  string          `json:"instructions"`
+	ProviderID    string          `json:"provider_id"`
+	Model         string          `json:"model"`
+	ToolOverrides map[string]bool `json:"tool_overrides"`
+	IsSystem      bool            `json:"is_system"`
+	Limits        AgentLimits     `json:"limits"`
+	CreatedBy     string          `json:"created_by"`
+	CreatedAt     int64           `json:"created_at"`
+	UpdatedAt     int64           `json:"updated_at"`
+	DeletedAt     int64           `json:"deleted_at"`
+}
+
+// AgentLimits holds an agent's own reply limits. Zero means the limit the
+// admin set for all agents.
+type AgentLimits struct {
+	MaxSteps       int `json:"max_steps"`
+	MaxTokens      int `json:"max_tokens"`
+	TimeoutSeconds int `json:"timeout_seconds"`
+}
+
+type AgentThread struct {
+	ID          string `json:"id"`
+	AgentID     string `json:"agent_id"`
+	UserID      string `json:"user_id"`
+	Title       string `json:"title"`
+	ReplyStatus string `json:"reply_status"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+type AgentMessage struct {
+	ID           string          `json:"id"`
+	ThreadID     string          `json:"thread_id"`
+	Position     int             `json:"position"`
+	Role         string          `json:"role"`
+	Text         string          `json:"text"`
+	ToolCalls    []AgentToolCall `json:"tool_calls"`
+	ToolCallID   string          `json:"tool_call_id"`
+	IsError      bool            `json:"is_error"`
+	InputTokens  int64           `json:"input_tokens"`
+	OutputTokens int64           `json:"output_tokens"`
+	CreatedAt    int64           `json:"created_at"`
+}
+
+type AgentToolCall struct {
+	ID        string `json:"id"`
+	ToolName  string `json:"tool_name"`
+	InputJSON string `json:"input_json"`
+}
+
+type AgentInput struct {
+	Name          string          `json:"name"`
+	Instructions  string          `json:"instructions"`
+	ProviderID    string          `json:"provider_id"`
+	Model         string          `json:"model"`
+	ToolOverrides map[string]bool `json:"tool_overrides"`
+	IsSystem      bool            `json:"is_system"`
+}
+
+type AgentThreadInput struct {
+	AgentID string `json:"agent_id"`
+	Text    string `json:"text"`
+}
+
+type AgentMessageInput struct {
+	Text string `json:"text"`
+}
+
+type AgentThreadMessages struct {
+	Thread   AgentThread    `json:"thread"`
+	Messages []AgentMessage `json:"messages"`
+	HasOlder bool           `json:"has_older"`
+}
+
+type AgentProviderChoice struct {
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Models []string `json:"models"`
+}

@@ -43,6 +43,7 @@ type Routes struct {
 	Guest             *mux.Router // 'api/guest'
 	Groups            *mux.Router // 'api/groups'
 	Graph             *mux.Router // 'api/graph'
+	Agents            *mux.Router // 'api/agents'
 	LinkPreview       *mux.Router // 'api/link-preview'
 }
 
@@ -77,6 +78,7 @@ func InitAPI(a *app.App) {
 	api.BaseRoutes.Guest = api.BaseRoutes.APIRoot.PathPrefix("/guest").Subrouter()
 	api.BaseRoutes.Groups = api.BaseRoutes.APIRoot.PathPrefix("/groups").Subrouter()
 	api.BaseRoutes.Graph = api.BaseRoutes.APIRoot.PathPrefix("/graph").Subrouter()
+	api.BaseRoutes.Agents = api.BaseRoutes.APIRoot.PathPrefix("/agents").Subrouter()
 	api.BaseRoutes.LinkPreview = api.BaseRoutes.APIRoot.PathPrefix("/link-preview").Subrouter()
 
 	api.initActivity()
@@ -100,6 +102,7 @@ func InitAPI(a *app.App) {
 	api.initJobs()
 	api.initGroups()
 	api.initGraph()
+	api.initAgents()
 	api.initLinkPreview()
 
 	if !config.IsDev {

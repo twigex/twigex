@@ -100,6 +100,58 @@
     "translation": "The synchronisation could not be started."
   },
   {
+    "id": "agents.disabled",
+    "translation": "Agents are not turned on."
+  },
+  {
+    "id": "agents.forbidden",
+    "translation": "You don't have permission to change this agent."
+  },
+  {
+    "id": "agents.get_failed",
+    "translation": "Agents could not be loaded."
+  },
+  {
+    "id": "agents.save_failed",
+    "translation": "The change could not be saved."
+  },
+  {
+    "id": "agents.not_found",
+    "translation": "Agent not found."
+  },
+  {
+    "id": "agents.thread_not_found",
+    "translation": "Conversation not found."
+  },
+  {
+    "id": "agents.invalid_name",
+    "translation": "Enter a name of up to 255 characters."
+  },
+  {
+    "id": "agents.instructions_too_long",
+    "translation": "Instructions can be up to 20,000 characters."
+  },
+  {
+    "id": "agents.model_not_allowed",
+    "translation": "Choose a model that an administrator has allowed."
+  },
+  {
+    "id": "agents.unknown_tool",
+    "translation": "One of the selected tools does not exist."
+  },
+  {
+    "id": "agents.invalid_message",
+    "translation": "Enter a message of up to 20,000 characters."
+  },
+  {
+    "id": "agents.reply_in_progress",
+    "translation": "The agent is still replying. Wait, or stop the reply."
+  },
+  {
+    "id": "agents.agent_unavailable",
+    "translation": "This agent is no longer available."
+  },
+  {
     "id": "graph.disabled",
     "translation": "The knowledge graph is not turned on."
   },

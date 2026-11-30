@@ -8,4 +8,5 @@ const (
 	AppProjects  = "projects"
 	AppChat      = "chat"
 	AppCollimato = "collimato"
+	AppAgents    = "agents"
 )
