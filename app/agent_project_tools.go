@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/twigex/twigex/model"
 )
@@ -62,9 +64,19 @@ func agentTimeFromNumber(value int64) string {
 	return agentTimeFromSeconds(value)
 }
 
+// The task fields that hold a person's id, and those that hold a moment as
+// Unix seconds.
+var (
+	agentTaskPeopleFields = []string{"assignee", "created_by"}
+	agentTaskMomentFields = []string{"created_at", "updated_at"}
+)
+
 // agentTaskFields keeps the fields of a task row that read well as text and
 // drops long or deeply nested values, so a big table does not flood the model.
-func agentTaskFields(row map[string]interface{}) map[string]any {
+// People are named next to their id, options such as the status by their
+// name, and dates and moments are written as dates, so the model does not
+// have to look them up or work them out.
+func agentTaskFields(row map[string]interface{}, people map[string]string) map[string]any {
 	fields := map[string]any{}
 
 	for name, value := range row {
@@ -72,10 +84,38 @@ func agentTaskFields(row map[string]interface{}) map[string]any {
 			continue
 		}
 
-		text, isText := value.(string)
-		if isText {
-			if text != "" {
-				fields[name] = shortenForAgent(text)
+		if slices.Contains(agentTaskPeopleFields, name) {
+			personID := fmt.Sprint(value)
+
+			if personID != "" {
+				fields[name] = nameOrID(people, personID)
+				fields[name+"_id"] = personID
+			}
+
+			continue
+		}
+
+		if slices.Contains(agentTaskMomentFields, name) {
+			seconds, err := strconv.ParseInt(fmt.Sprint(value), 10, 64)
+			if err == nil && seconds > 0 {
+				fields[name] = agentTimeFromNumber(seconds)
+			}
+
+			continue
+		}
+
+		switch typed := value.(type) {
+		case *model.TaskOrderField:
+			fields[name] = agentOptionName(name, typed)
+			continue
+
+		case time.Time:
+			fields[name] = agentTaskTime(typed)
+			continue
+
+		case string:
+			if typed != "" {
+				fields[name] = shortenForAgent(typed)
 			}
 
 			continue
@@ -86,10 +126,55 @@ func agentTaskFields(row map[string]interface{}) map[string]any {
 			continue
 		}
 
+		// An empty list or nothing at all says nothing about the task.
+		isEmpty := string(encoded) == "null" || string(encoded) == "[]" || string(encoded) == "{}"
+		if isEmpty {
+			continue
+		}
+
 		fields[name] = value
 	}
 
 	return fields
+}
+
+// agentOptionName is the name of a chosen option, such as a status. An empty
+// option is one that was deleted since it was chosen.
+func agentOptionName(field string, option *model.TaskOrderField) string {
+	if option != nil && option.Name != "" {
+		return option.Name
+	}
+
+	if field == "status" {
+		return agentUnknownStatus
+	}
+
+	return "(unknown)"
+}
+
+// agentTaskTime writes a day, such as a due date, as the day alone.
+func agentTaskTime(moment time.Time) string {
+	utc := moment.UTC()
+
+	isDay := utc.Hour() == 0 && utc.Minute() == 0 && utc.Second() == 0 && utc.Nanosecond() == 0
+	if isDay {
+		return utc.Format(time.DateOnly)
+	}
+
+	return utc.Format(time.RFC3339)
+}
+
+// agentTaskPeople names the people the tasks are assigned to or made by.
+func (a *App) agentTaskPeople(rows []map[string]any) map[string]string {
+	personIDs := []string{}
+
+	for _, row := range rows {
+		for _, field := range agentTaskPeopleFields {
+			personIDs = append(personIDs, taskText(row, field))
+		}
+	}
+
+	return a.agentUserNames(uniqueValues(personIDs))
 }
 
 func agentTableName(table model.WorkspaceTable) string {
@@ -150,14 +235,16 @@ func (a *App) listTasksTool() agentFuncTool {
 	type input struct {
 		ProjectID string `json:"project_id"`
 		TableID   string `json:"table_id"`
+		TasksOnly bool   `json:"tasks_only"`
 	}
 
 	return newAgentTool(
 		"list_tasks",
-		"Lists up to 50 tasks of one table in a project, with their fields (name, status, assignee, dates and others).",
+		"Lists up to 50 tasks of one table in a project, with their fields (name, status, assignee, dates and others). A long list comes back as an exact summary instead: counts by status, assignee and due date, and the first tasks.",
 		objectSchema(map[string]any{
 			"project_id": textField("The project id from list_my_projects."),
 			"table_id":   textField("The table id from list_my_projects."),
+			"tasks_only": map[string]any{"type": "boolean", "description": "Optional. True to get every task with all its fields even when the list is long."},
 		}, "project_id", "table_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			err := a.requireAgentPermission(user, model.ProjectSectionPermissions.PermissionViewProjects)
@@ -184,25 +271,82 @@ func (a *App) listTasksTool() agentFuncTool {
 
 			filters := model.FilterPayload{Limit: agentTaskLimit}
 
-			table, appErr := a.GetFilteredTableData(ctx, projectID, tableID, "", filters, user, false)
+			table, appErr := a.GetFilteredTableData(ctx, projectID, tableID, "", filters, user, true)
 			if appErr != nil {
 				return "", errAgentToolNotFound
 			}
 
-			tasks := []map[string]any{}
-
 			// The limit counts only top-level tasks; their subtasks come on top.
-			for _, row := range table.DataBase {
-				if len(tasks) == agentTaskLimit {
-					break
-				}
-
-				tasks = append(tasks, agentTaskFields(row))
+			rows := table.DataBase
+			if len(rows) > agentTaskLimit {
+				rows = rows[:agentTaskLimit]
 			}
 
-			return toolOutput(tasks)
+			people := a.agentTaskPeople(rows)
+			tasks := []map[string]any{}
+
+			for _, row := range rows {
+				tasks = append(tasks, agentTaskFields(row, people))
+			}
+
+			tasksOutput, err := toolOutput(tasks)
+			if err != nil {
+				return "", err
+			}
+
+			if !needsAgentSummary(len(tasksOutput), values.TasksOnly) {
+				return tasksOutput, nil
+			}
+
+			names := a.agentTaskNames(ctx, user, projectID, tableID, people)
+			today := time.Now().In(agentUserLocation(user))
+			rowsCut := len(table.DataBase) > len(rows)
+			tasksLeft := table.RootTotal > topLevelTaskCount(table.DataBase)
+			maybeMore := rowsCut || tasksLeft
+
+			summary := summarizeTasks(rows, names, today, maybeMore)
+
+			summaryOutput, err := toolOutput(summary)
+			if err != nil {
+				return "", err
+			}
+
+			if len(summaryOutput) >= len(tasksOutput) {
+				return tasksOutput, nil
+			}
+
+			return summaryOutput, nil
 		},
 	)
+}
+
+func topLevelTaskCount(rows []map[string]any) int {
+	count := 0
+
+	for _, row := range rows {
+		if !isSubtask(row) {
+			count++
+		}
+	}
+
+	return count
+}
+
+// agentTaskNames looks up the names of a table's statuses. Without them the
+// summary still counts the tasks, by id.
+func (a *App) agentTaskNames(ctx context.Context, user model.User, projectID string, tableID string, people map[string]string) agentTaskNames {
+	names := agentTaskNames{statuses: map[string]string{}, people: people}
+
+	doneIDs, options, appErr := a.GetTableStatusTypes(ctx, projectID, tableID, user)
+	if appErr == nil {
+		names.doneStatuses = doneIDs
+
+		for _, option := range options {
+			names.statuses[option["id"]] = option["name"]
+		}
+	}
+
+	return names
 }
 
 func (a *App) getTaskTool() agentFuncTool {
@@ -258,14 +402,15 @@ func (a *App) getTaskTool() agentFuncTool {
 				subtaskRows = []map[string]interface{}{}
 			}
 
+			if len(subtaskRows) > agentTaskLimit {
+				subtaskRows = subtaskRows[:agentTaskLimit]
+			}
+
+			people := a.agentTaskPeople(append([]map[string]any{task}, subtaskRows...))
 			subtasks := []map[string]any{}
 
 			for _, row := range subtaskRows {
-				if len(subtasks) == agentTaskLimit {
-					break
-				}
-
-				subtasks = append(subtasks, agentTaskFields(row))
+				subtasks = append(subtasks, agentTaskFields(row, people))
 			}
 
 			comments, appErr := a.GetTaskComments(ctx, projectID, tableID, taskID, user)
@@ -274,7 +419,7 @@ func (a *App) getTaskTool() agentFuncTool {
 			}
 
 			result := map[string]any{
-				"task":     agentTaskFields(task),
+				"task":     agentTaskFields(task, people),
 				"subtasks": subtasks,
 				"comments": a.agentTaskComments(comments),
 			}
@@ -335,13 +480,20 @@ func (a *App) listMyTasksTool() agentFuncTool {
 				return "", agentToolError(appErr)
 			}
 
+			allTasks := []map[string]any{}
+
+			for _, section := range page.Sections {
+				allTasks = append(allTasks, section.Tasks...)
+			}
+
+			people := a.agentTaskPeople(allTasks)
 			sections := []map[string]any{}
 
 			for _, section := range page.Sections {
 				tasks := []map[string]any{}
 
 				for _, row := range section.Tasks {
-					tasks = append(tasks, agentTaskFields(row))
+					tasks = append(tasks, agentTaskFields(row, people))
 				}
 
 				agentSection := map[string]any{
@@ -525,7 +677,9 @@ func (a *App) createTaskTool() agentFuncTool {
 				return "", agentToolError(appErr)
 			}
 
-			return toolOutput(map[string]any{"result": "created", "task": agentTaskFields(*task)})
+			people := a.agentTaskPeople([]map[string]any{*task})
+
+			return toolOutput(map[string]any{"result": "created", "task": agentTaskFields(*task, people)})
 		},
 	)
 }

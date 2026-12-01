@@ -15,11 +15,17 @@ import (
 const (
 	agentTableLimit       = 300
 	agentTableColumnLimit = 20
+
+	// Twenty tables can have hundreds of columns each, so the columns shown
+	// in all stop here.
+	agentShownColumnLimit = 400
 )
 
 type agentDatabaseTable struct {
 	Name    string   `json:"name"`
 	Columns []string `json:"columns,omitempty"`
+
+	MoreColumns bool `json:"more_columns,omitempty"`
 }
 
 type agentDatabaseConnection struct {
@@ -39,7 +45,7 @@ func (a *App) listDatabaseTablesTool() agentFuncTool {
 
 	return newAgentTool(
 		"list_database_tables",
-		"Lists the database connections of a Collimato workspace and their tables (up to 300 each), for making datasets. With table text, lists only the tables whose name contains it, with the columns of the first 20. more_tables means some were left out.",
+		"Lists the database connections of a Collimato workspace and their tables (up to 300 each), for making datasets. With table text, lists only the tables whose name contains it, with the columns of the first 20, up to 400 columns in all. more_tables and more_columns mean some were left out; search for a fuller table name to see them.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
 			"table":        textField("Optional. Part of a table name, to find those tables and see their columns."),
@@ -62,49 +68,64 @@ func (a *App) listDatabaseTablesTool() agentFuncTool {
 				return "", agentToolError(appErr)
 			}
 
-			search := strings.ToLower(strings.TrimSpace(values.Table))
-			connections := []agentDatabaseConnection{}
-			tablesWithColumns := 0
-
-			// GetTables gives each connection's id as Database and its
-			// database name as Name, as the data model screen reads them.
-			for _, database := range databases {
-				connection := agentDatabaseConnection{
-					ID:       database.Database,
-					Database: database.Name,
-					Type:     database.Type,
-					Tables:   []agentDatabaseTable{},
-				}
-
-				for _, table := range database.Tables {
-					if search != "" && !strings.Contains(strings.ToLower(table.Name), search) {
-						continue
-					}
-
-					if len(connection.Tables) == agentTableLimit {
-						connection.MoreTables = true
-						break
-					}
-
-					listed := agentDatabaseTable{Name: table.Name}
-
-					if search != "" && tablesWithColumns < agentTableColumnLimit {
-						for _, column := range table.Columns {
-							listed.Columns = append(listed.Columns, column.Name+" ("+column.Type+")")
-						}
-
-						tablesWithColumns++
-					}
-
-					connection.Tables = append(connection.Tables, listed)
-				}
-
-				connections = append(connections, connection)
-			}
+			connections := agentDatabaseConnections(databases, values.Table)
 
 			return toolOutput(connections)
 		},
 	)
+}
+
+// agentDatabaseConnections lists each connection's tables, and with a search
+// the columns of the tables found.
+func agentDatabaseConnections(databases []*model.DatabaseTable, tableSearch string) []agentDatabaseConnection {
+	search := strings.ToLower(strings.TrimSpace(tableSearch))
+	connections := []agentDatabaseConnection{}
+	tablesWithColumns := 0
+	shownColumns := 0
+
+	// GetTables gives each connection's id as Database and its
+	// database name as Name, as the data model screen reads them.
+	for _, database := range databases {
+		connection := agentDatabaseConnection{
+			ID:       database.Database,
+			Database: database.Name,
+			Type:     database.Type,
+			Tables:   []agentDatabaseTable{},
+		}
+
+		for _, table := range database.Tables {
+			if search != "" && !strings.Contains(strings.ToLower(table.Name), search) {
+				continue
+			}
+
+			if len(connection.Tables) == agentTableLimit {
+				connection.MoreTables = true
+				break
+			}
+
+			listed := agentDatabaseTable{Name: table.Name}
+
+			if search != "" && tablesWithColumns < agentTableColumnLimit {
+				for _, column := range table.Columns {
+					if shownColumns == agentShownColumnLimit {
+						listed.MoreColumns = true
+						break
+					}
+
+					listed.Columns = append(listed.Columns, column.Name+" ("+column.Type+")")
+					shownColumns++
+				}
+
+				tablesWithColumns++
+			}
+
+			connection.Tables = append(connection.Tables, listed)
+		}
+
+		connections = append(connections, connection)
+	}
+
+	return connections
 }
 
 func (a *App) createDatasetsFromTablesTool() agentFuncTool {
