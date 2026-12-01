@@ -6,7 +6,9 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +27,8 @@ type fakeAgentStore struct {
 	threads  map[string]model.AgentThread
 	messages map[string][]model.AgentMessage
 	statuses chan string
+
+	failAgentMessages bool
 }
 
 func newFakeAgentStore() *fakeAgentStore {
@@ -66,6 +70,17 @@ func (f *fakeAgentStore) GetAgent(_ context.Context, id string) (*model.Agent, e
 	return &agent, nil
 }
 
+func (f *fakeAgentStore) DeleteAgent(_ context.Context, id string, deletedAt int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	agent := f.agents[id]
+	agent.DeletedAt = deletedAt
+	f.agents[id] = agent
+
+	return nil
+}
+
 func (f *fakeAgentStore) CreateThread(_ context.Context, thread model.AgentThread) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -91,6 +106,21 @@ func (f *fakeAgentStore) SetThreadReplyStatus(_ context.Context, threadID string
 	f.mu.Lock()
 	thread := f.threads[threadID]
 	thread.ReplyStatus = status
+	thread.FailureReason = ""
+	thread.UpdatedAt = updatedAt
+	f.threads[threadID] = thread
+	f.mu.Unlock()
+
+	f.statuses <- status
+
+	return nil
+}
+
+func (f *fakeAgentStore) EndThreadReply(_ context.Context, threadID string, status string, reason string, updatedAt int64) error {
+	f.mu.Lock()
+	thread := f.threads[threadID]
+	thread.ReplyStatus = status
+	thread.FailureReason = reason
 	thread.UpdatedAt = updatedAt
 	f.threads[threadID] = thread
 	f.mu.Unlock()
@@ -109,6 +139,7 @@ func (f *fakeAgentStore) ChangeThreadReplyStatus(_ context.Context, threadID str
 	}
 
 	thread.ReplyStatus = toStatus
+	thread.FailureReason = ""
 	thread.UpdatedAt = updatedAt
 	f.threads[threadID] = thread
 	f.mu.Unlock()
@@ -118,9 +149,47 @@ func (f *fakeAgentStore) ChangeThreadReplyStatus(_ context.Context, threadID str
 	return true, nil
 }
 
+func (f *fakeAgentStore) SetThreadArchivedAt(_ context.Context, threadID string, archivedAt int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	thread := f.threads[threadID]
+	thread.ArchivedAt = archivedAt
+	f.threads[threadID] = thread
+
+	return nil
+}
+
+func (f *fakeAgentStore) RenameThread(_ context.Context, threadID string, title string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	thread := f.threads[threadID]
+	thread.Title = title
+	f.threads[threadID] = thread
+
+	return nil
+}
+
+func (f *fakeAgentStore) DeleteThread(_ context.Context, threadID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.threads, threadID)
+	delete(f.messages, threadID)
+
+	return nil
+}
+
 func (f *fakeAgentStore) AddMessages(_ context.Context, messages []model.AgentMessage) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	for _, message := range messages {
+		if f.failAgentMessages && message.Role == model.AgentRoleAgent {
+			return errors.New("the test store refuses agent messages")
+		}
+	}
 
 	for _, message := range messages {
 		message.Position = len(f.messages[message.ThreadID])
@@ -186,7 +255,11 @@ func newAgentTestApp(enabled bool, agentStore *fakeAgentStore) *App {
 		Models: []string{"allowed-model"},
 	}
 
-	agentSettings := model.AgentSettings{Providers: []model.AIProvider{provider}}
+	agentSettings := model.AgentSettings{
+		Providers:    []model.AIProvider{provider},
+		UseAccess:    model.NewString(model.AgentAccessEveryone),
+		CreateAccess: model.NewString(model.AgentAccessEveryone),
+	}
 	agentSettings.SetDefaults()
 
 	return &App{
@@ -376,6 +449,36 @@ func TestSendAgentMessageSavesTheReply(t *testing.T) {
 	}
 }
 
+func TestAgentReplyThatCannotBeSavedFails(t *testing.T) {
+	agentStore := newFakeAgentStore()
+	agentStore.failAgentMessages = true
+
+	a := newAgentTestApp(true, agentStore)
+	a.testAgentProvider = &agents.TestProvider{
+		Replies: []agents.ProviderReply{
+			{Text: "Hello back", FinishReason: agents.FinishedAnswer},
+		},
+	}
+
+	agent := seedAgent(agentStore, "admin", true)
+	thread := seedThread(agentStore, agent.ID, "user-a")
+
+	_, appErr := a.SendAgentMessage(context.Background(), agentTestUser(), thread.ID, model.AgentMessageInput{Text: "Hello"})
+	if appErr != nil {
+		t.Fatalf("SendAgentMessage: %v", appErr)
+	}
+
+	agentStore.waitForStatus(t, model.AgentReplyFailed)
+
+	agentStore.mu.Lock()
+	reason := agentStore.threads[thread.ID].FailureReason
+	agentStore.mu.Unlock()
+
+	if reason != "error" {
+		t.Errorf("want the failure reason kept, got %q", reason)
+	}
+}
+
 func TestSendAgentMessageWhileReplyingIsRefused(t *testing.T) {
 	agentStore := newFakeAgentStore()
 	a := newAgentTestApp(true, agentStore)
@@ -426,6 +529,42 @@ func TestStopAgentReply(t *testing.T) {
 	agentStore.waitForStatus(t, model.AgentReplyStopped)
 }
 
+func TestAgentWhoseModelWasRemovedIsListedAsUnavailable(t *testing.T) {
+	agentStore := newFakeAgentStore()
+	a := newAgentTestApp(true, agentStore)
+
+	working := seedAgent(agentStore, "admin", true)
+
+	removed := seedAgent(agentStore, "admin", true)
+	removed.Model = "removed-model"
+	agentStore.agents[removed.ID] = removed
+
+	listed, appErr := a.GetAgents(context.Background(), agentTestUser())
+	if appErr != nil {
+		t.Fatalf("GetAgents: %v", appErr)
+	}
+
+	available := map[string]bool{}
+	providerNames := map[string]string{}
+
+	for _, agent := range listed {
+		available[agent.ID] = agent.Available
+		providerNames[agent.ID] = agent.ProviderName
+	}
+
+	if providerNames[working.ID] != "OpenRouter" {
+		t.Errorf("want the provider name OpenRouter, got %q", providerNames[working.ID])
+	}
+
+	if !available[working.ID] {
+		t.Error("want the working agent available")
+	}
+
+	if available[removed.ID] {
+		t.Error("want the agent with a removed model unavailable")
+	}
+}
+
 func TestAgentProviderChoicesHideKeys(t *testing.T) {
 	a := newAgentTestApp(true, newFakeAgentStore())
 
@@ -436,5 +575,157 @@ func TestAgentProviderChoicesHideKeys(t *testing.T) {
 
 	if len(choices) != 1 || choices[0].ID != "env" || len(choices[0].Models) != 1 {
 		t.Errorf("unexpected choices: %+v", choices)
+	}
+}
+
+func TestRenamingAThreadSavesTheTrimmedTitle(t *testing.T) {
+	agentStore := newFakeAgentStore()
+	a := newAgentTestApp(true, agentStore)
+
+	agent := seedAgent(agentStore, "admin", true)
+	thread := seedThread(agentStore, agent.ID, agentTestUser().ID)
+
+	renamed, appErr := a.RenameAgentThread(context.Background(), agentTestUser(), thread.ID, "  Weekly report  ")
+	if appErr != nil {
+		t.Fatalf("RenameAgentThread: %v", appErr)
+	}
+
+	if renamed.Title != "Weekly report" || agentStore.threads[thread.ID].Title != "Weekly report" {
+		t.Errorf("want the trimmed title saved and returned, got %q and %q", renamed.Title, agentStore.threads[thread.ID].Title)
+	}
+}
+
+func TestAThreadTitleMustNotBeEmptyOrTooLong(t *testing.T) {
+	agentStore := newFakeAgentStore()
+	a := newAgentTestApp(true, agentStore)
+
+	agent := seedAgent(agentStore, "admin", true)
+	thread := seedThread(agentStore, agent.ID, agentTestUser().ID)
+
+	for _, title := range []string{"   ", strings.Repeat("a", 256)} {
+		_, appErr := a.RenameAgentThread(context.Background(), agentTestUser(), thread.ID, title)
+		if appErr == nil || appErr.ID != "agents.invalid_thread_title" {
+			t.Errorf("want a title of %d characters refused, got %v", len(title), appErr)
+		}
+	}
+
+	if agentStore.threads[thread.ID].Title != "Seeded thread" {
+		t.Errorf("want the title unchanged, got %q", agentStore.threads[thread.ID].Title)
+	}
+}
+
+func TestOnlyTheOwnerCanRenameAThread(t *testing.T) {
+	agentStore := newFakeAgentStore()
+	a := newAgentTestApp(true, agentStore)
+
+	agent := seedAgent(agentStore, "admin", true)
+	thread := seedThread(agentStore, agent.ID, "someone-else")
+
+	_, appErr := a.RenameAgentThread(context.Background(), agentTestUser(), thread.ID, "Mine now")
+	if appErr == nil || appErr.ID != "agents.thread_not_found" {
+		t.Errorf("want another user's thread not found, got %v", appErr)
+	}
+}
+
+func TestArchivingAThreadCanBeUndone(t *testing.T) {
+	agentStore := newFakeAgentStore()
+	a := newAgentTestApp(true, agentStore)
+
+	agent := seedAgent(agentStore, "admin", true)
+	thread := seedThread(agentStore, agent.ID, agentTestUser().ID)
+
+	archived, appErr := a.ArchiveAgentThread(context.Background(), agentTestUser(), thread.ID)
+	if appErr != nil {
+		t.Fatalf("ArchiveAgentThread: %v", appErr)
+	}
+
+	if archived.ArchivedAt == 0 || agentStore.threads[thread.ID].ArchivedAt == 0 {
+		t.Errorf("want the thread archived, got %d", agentStore.threads[thread.ID].ArchivedAt)
+	}
+
+	unarchived, appErr := a.UnarchiveAgentThread(context.Background(), agentTestUser(), thread.ID)
+	if appErr != nil {
+		t.Fatalf("UnarchiveAgentThread: %v", appErr)
+	}
+
+	if unarchived.ArchivedAt != 0 || agentStore.threads[thread.ID].ArchivedAt != 0 {
+		t.Errorf("want the thread back in use, got %d", agentStore.threads[thread.ID].ArchivedAt)
+	}
+}
+
+func TestAnArchivedThreadTakesNoMessagesOrDecisions(t *testing.T) {
+	agentStore := newFakeAgentStore()
+	a := newAgentTestApp(true, agentStore)
+
+	agent := seedAgent(agentStore, "admin", true)
+	thread := seedThread(agentStore, agent.ID, agentTestUser().ID)
+	thread.ReplyStatus = model.AgentReplyNeedsApproval
+	thread.ArchivedAt = 100
+	agentStore.threads[thread.ID] = thread
+
+	_, appErr := a.SendAgentMessage(context.Background(), agentTestUser(), thread.ID, model.AgentMessageInput{Text: "Hello"})
+	if appErr == nil || appErr.ID != "agents.thread_archived" {
+		t.Errorf("want a message to an archived thread refused, got %v", appErr)
+	}
+
+	appErr = a.ApproveAgentToolCall(context.Background(), agentTestUser(), thread.ID, "call-1")
+	if appErr == nil || appErr.ID != "agents.thread_archived" {
+		t.Errorf("want a decision in an archived thread refused, got %v", appErr)
+	}
+}
+
+func TestAThreadIsNotArchivedWhileTheAgentWrites(t *testing.T) {
+	agentStore := newFakeAgentStore()
+	a := newAgentTestApp(true, agentStore)
+
+	agent := seedAgent(agentStore, "admin", true)
+	thread := seedThread(agentStore, agent.ID, agentTestUser().ID)
+
+	a.agentReplies.start(thread.ID, func() {})
+	defer a.agentReplies.finish(thread.ID)
+
+	_, appErr := a.ArchiveAgentThread(context.Background(), agentTestUser(), thread.ID)
+	if appErr == nil || appErr.ID != "agents.reply_in_progress" {
+		t.Errorf("want archiving refused while a reply runs, got %v", appErr)
+	}
+
+	if agentStore.threads[thread.ID].ArchivedAt != 0 {
+		t.Errorf("want the thread left in use")
+	}
+}
+
+func TestInstructionsAreLimitedByBytesToo(t *testing.T) {
+	a := newAgentTestApp(true, newFakeAgentStore())
+
+	input := validAgentInput()
+	input.Instructions = strings.Repeat("😀", 17000)
+
+	appErr := a.validateAgentInput(input)
+	if appErr == nil || appErr.ID != "agents.instructions_too_long" {
+		t.Errorf("want instructions over the column's bytes refused, got %v", appErr)
+	}
+}
+
+func TestAShutdownIsRecordedAsInterrupted(t *testing.T) {
+	lifetime, shutDown := context.WithCancel(context.Background())
+	a := &App{ctx: lifetime}
+
+	replyCtx, stop := context.WithCancel(lifetime)
+	defer stop()
+
+	shutDown()
+
+	status, _ := a.agentReplyFailure(replyCtx, replyCtx.Err())
+	if status != model.AgentReplyInterrupted {
+		t.Errorf("want a shutdown recorded as interrupted, got %s", status)
+	}
+
+	stopped := &App{ctx: context.Background()}
+	userCtx, userStop := context.WithCancel(context.Background())
+	userStop()
+
+	status, reason := stopped.agentReplyFailure(userCtx, userCtx.Err())
+	if status != model.AgentReplyStopped || reason != "stopped" {
+		t.Errorf("want the user's Stop recorded as stopped, got %s/%s", status, reason)
 	}
 }

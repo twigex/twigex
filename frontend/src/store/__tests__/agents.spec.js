@@ -7,14 +7,22 @@ import { createPinia, setActivePinia } from "pinia";
 vi.mock("@/services/agentService", () => ({
     default: {
         getThreadMessages: vi.fn(),
+        createThread: vi.fn(),
+        renameThread: vi.fn(),
+        archiveThread: vi.fn(),
+        unarchiveThread: vi.fn(),
         sendMessage: vi.fn(),
         approveToolCall: vi.fn(),
         declineToolCall: vi.fn(),
+        deleteThread: vi.fn(),
+        updateAgent: vi.fn(),
+        deleteAgent: vi.fn(),
     },
 }));
 
 import agentService from "@/services/agentService";
 import { useAgentsStore } from "@/store/agents";
+import { useAlertStore } from "@/store/alerts";
 import { agentEvents, agentReplyStatus } from "@/constants/agents";
 
 function writingThread(id) {
@@ -92,8 +100,75 @@ describe("agents store", () => {
             reason: "step_limit",
         });
 
-        expect(store.currentThread.reply_status).toBe(agentReplyStatus.Failed);
         expect(store.failureReason).toBe("step_limit");
+    });
+
+    it("keeps the live reply until the saved answer replaces it", async () => {
+        const store = useAgentsStore();
+        const thread = writingThread("thread-a");
+        let answer;
+
+        store.currentThread = thread;
+        store.liveText = "Done";
+        agentService.getThreadMessages.mockReturnValue(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+
+        store.handleReplyEvent(agentEvents.ReplyFinished, { thread_id: "thread-a" });
+
+        expect(store.isReplying).toBe(true);
+        expect(store.liveText).toBe("Done");
+
+        answer({
+            data: {
+                thread: { ...thread, reply_status: agentReplyStatus.Ready },
+                messages: [{ id: "m1", role: "agent", text: "Done" }],
+            },
+        });
+        await vi.waitFor(() => expect(store.messages).toHaveLength(1));
+
+        expect(store.isReplying).toBe(false);
+        expect(store.liveText).toBe("");
+    });
+
+    it("ends the live reply even when the saved answer cannot load", async () => {
+        const store = useAgentsStore();
+
+        store.currentThread = writingThread("thread-a");
+        agentService.getThreadMessages.mockRejectedValue(new Error("network"));
+
+        store.handleReplyEvent(agentEvents.ReplyFailed, {
+            thread_id: "thread-a",
+            status: agentReplyStatus.Failed,
+            reason: "step_limit",
+        });
+
+        await vi.waitFor(() => {
+            expect(store.currentThread.reply_status).toBe(agentReplyStatus.Failed);
+        });
+    });
+
+    it("does not show a reloaded thread after the reader opened another", async () => {
+        const store = useAgentsStore();
+        let answer;
+
+        store.currentThread = writingThread("thread-a");
+        agentService.getThreadMessages.mockReturnValue(
+            new Promise((resolve) => {
+                answer = resolve;
+            }),
+        );
+
+        const reloading = store.reloadCurrentThread();
+
+        store.currentThread = writingThread("thread-b");
+        answer({ data: { thread: writingThread("thread-a"), messages: [{ id: "m1" }] } });
+
+        expect(await reloading).toBe(false);
+        expect(store.currentThread.id).toBe("thread-b");
+        expect(store.messages).toEqual([]);
     });
 
     it("takes back the message when sending fails", async () => {
@@ -136,21 +211,24 @@ describe("agents store", () => {
         expect(ids).toEqual(["m1", "m2", "m3"]);
     });
 
-    it("shows the approvals of the open thread when its reply pauses", () => {
+    it("shows the approvals of the open thread when its reply pauses", async () => {
         const store = useAgentsStore();
         const thread = writingThread("thread-a");
         const approval = { tool_call_id: "call-1", tool_name: "post_message", details: [] };
+        const pausedThread = { ...thread, reply_status: agentReplyStatus.NeedsApproval };
 
         store.currentThread = thread;
         store.threads = [{ ...thread }];
-        agentService.getThreadMessages.mockReturnValue(new Promise(() => {}));
+        agentService.getThreadMessages.mockResolvedValue({
+            data: { thread: pausedThread, messages: [], approvals: [approval] },
+        });
 
         store.handleReplyEvent(agentEvents.ApprovalNeeded, {
             thread_id: "thread-a",
             approvals: [approval],
         });
+        await vi.waitFor(() => expect(store.approvals).toEqual([approval]));
 
-        expect(store.approvals).toEqual([approval]);
         expect(store.currentThread.reply_status).toBe(agentReplyStatus.NeedsApproval);
         expect(store.threads[0].reply_status).toBe(agentReplyStatus.NeedsApproval);
     });
@@ -185,7 +263,7 @@ describe("agents store", () => {
         expect(store.decidingToolCallIds).toEqual([]);
     });
 
-    it("keeps waiting while other approvals are left", async () => {
+    it("shows the reply writing while an approved action runs", async () => {
         const store = useAgentsStore();
 
         store.currentThread = { id: "thread-a", reply_status: agentReplyStatus.NeedsApproval };
@@ -199,7 +277,7 @@ describe("agents store", () => {
 
         expect(agentService.declineToolCall).toHaveBeenCalledWith("thread-a", "call-1");
         expect(store.approvals.map((item) => item.tool_call_id)).toEqual(["call-2"]);
-        expect(store.currentThread.reply_status).toBe(agentReplyStatus.NeedsApproval);
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.Writing);
     });
 
     it("reloads the thread when a decision fails", async () => {
@@ -220,6 +298,303 @@ describe("agents store", () => {
         expect(store.decidingToolCallIds).toEqual([]);
     });
 
+    it("approves every request in turn", async () => {
+        const store = useAgentsStore();
+
+        store.currentThread = { id: "thread-a", reply_status: agentReplyStatus.NeedsApproval };
+        store.approvals = [
+            { tool_call_id: "call-1", tool_name: "post_message", details: [] },
+            { tool_call_id: "call-2", tool_name: "create_task", details: [] },
+        ];
+        agentService.approveToolCall.mockResolvedValue({});
+
+        const approving = store.approveAll(["call-1", "call-2"]);
+
+        await vi.waitFor(() => expect(agentService.approveToolCall).toHaveBeenCalledTimes(1));
+
+        // The server refuses the next decision until the first action has run.
+        await Promise.resolve();
+        expect(agentService.approveToolCall).toHaveBeenCalledTimes(1);
+
+        store.setReplyStatus("thread-a", agentReplyStatus.NeedsApproval);
+        await approving;
+
+        const approvedIds = agentService.approveToolCall.mock.calls.map((call) => call[1]);
+
+        expect(approvedIds).toEqual(["call-1", "call-2"]);
+        expect(store.approvals).toEqual([]);
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.Writing);
+    });
+
+    it("stops approving the rest when one approval fails", async () => {
+        const store = useAgentsStore();
+        const thread = { id: "thread-a", reply_status: agentReplyStatus.NeedsApproval };
+
+        store.currentThread = thread;
+        store.approvals = [
+            { tool_call_id: "call-1", tool_name: "post_message", details: [] },
+            { tool_call_id: "call-2", tool_name: "create_task", details: [] },
+        ];
+        agentService.approveToolCall.mockRejectedValue(new Error("conflict"));
+        agentService.getThreadMessages.mockResolvedValue({
+            data: { thread, messages: [], approvals: store.approvals },
+        });
+
+        await store.approveAll(["call-1", "call-2"]);
+
+        expect(agentService.approveToolCall).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows why the reply of a reopened thread failed", async () => {
+        const store = useAgentsStore();
+        const thread = { id: "thread-a", reply_status: "failed", failure_reason: "timeout" };
+
+        agentService.getThreadMessages.mockResolvedValue({
+            data: { thread, messages: [], approvals: [] },
+        });
+
+        await store.openThread("thread-a");
+
+        expect(store.failureReason).toBe("timeout");
+    });
+
+    it("shows the thread opened last when an earlier one loads later", async () => {
+        const store = useAgentsStore();
+        let finishFirst;
+
+        agentService.getThreadMessages
+            .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+            .mockResolvedValueOnce({
+                data: { thread: { id: "thread-b" }, messages: [], approvals: [] },
+            });
+
+        const first = store.openThread("thread-a");
+
+        await store.openThread("thread-b");
+
+        finishFirst({ data: { thread: { id: "thread-a" }, messages: [], approvals: [] } });
+        await first;
+
+        expect(store.currentThread.id).toBe("thread-b");
+        expect(store.loadingThread).toBe(false);
+    });
+
+    it("stops loading when the user leaves a thread that is still loading", async () => {
+        const store = useAgentsStore();
+        let finishLoad;
+
+        agentService.getThreadMessages.mockImplementationOnce(
+            () => new Promise((resolve) => (finishLoad = resolve)),
+        );
+
+        const opening = store.openThread("thread-a");
+
+        store.closeThread();
+        finishLoad({ data: { thread: { id: "thread-a" }, messages: [], approvals: [] } });
+        await opening;
+
+        expect(store.loadingThread).toBe(false);
+        expect(store.currentThread).toBeNull();
+    });
+
+    it("does not open a new thread the user has already left", async () => {
+        const store = useAgentsStore();
+        let finishCreate;
+
+        agentService.createThread.mockImplementation(
+            () => new Promise((resolve) => (finishCreate = resolve)),
+        );
+
+        const starting = store.startThread("agent-1", "Hello");
+
+        store.cancelPendingStart();
+        finishCreate({ data: { id: "thread-new", title: "Hello" } });
+
+        expect(await starting).toBeNull();
+        expect(store.currentThread).toBeNull();
+        expect(store.threads.map((thread) => thread.id)).toEqual(["thread-new"]);
+    });
+
+    it("opens the thread it started", async () => {
+        const store = useAgentsStore();
+
+        agentService.createThread.mockResolvedValue({ data: { id: "thread-new", title: "Hello" } });
+        agentService.getThreadMessages.mockResolvedValue({
+            data: { thread: { id: "thread-new" }, messages: [], approvals: [] },
+        });
+
+        const started = await store.startThread("agent-1", "Hello");
+
+        expect(started?.id).toBe("thread-new");
+        expect(store.currentThread?.id).toBe("thread-new");
+        expect(store.threads.map((thread) => thread.id)).toEqual(["thread-new"]);
+    });
+
+    it("renames a thread in the list and the open conversation", async () => {
+        const store = useAgentsStore();
+
+        store.threads = [
+            { id: "thread-a", title: "Hello", reply_status: agentReplyStatus.Writing },
+        ];
+        store.currentThread = {
+            id: "thread-a",
+            title: "Hello",
+            reply_status: agentReplyStatus.Writing,
+        };
+
+        agentService.renameThread.mockResolvedValue({
+            data: { id: "thread-a", title: "Weekly report", reply_status: agentReplyStatus.Ready },
+        });
+
+        const renamed = await store.renameThread("thread-a", "Weekly report");
+
+        expect(renamed).toBe(true);
+        expect(store.threads[0].title).toBe("Weekly report");
+        expect(store.currentThread.title).toBe("Weekly report");
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.Writing);
+    });
+
+    it("moves an archived thread out of the list and back again", async () => {
+        const store = useAgentsStore();
+        const older = { id: "thread-old", title: "Older", updated_at: 100, archived_at: 0 };
+        const newer = { id: "thread-new", title: "Newer", updated_at: 300, archived_at: 0 };
+        const archived = { id: "thread-a", title: "Report", updated_at: 200, archived_at: 0 };
+
+        store.threads = [newer, archived, older];
+        store.currentThread = { ...archived };
+
+        agentService.archiveThread.mockResolvedValue({ data: { ...archived, archived_at: 400 } });
+
+        expect(await store.archiveThread("thread-a")).toBe(true);
+        expect(store.threads.map((thread) => thread.id)).toEqual(["thread-new", "thread-old"]);
+        expect(store.archivedThreads.map((thread) => thread.id)).toEqual(["thread-a"]);
+        expect(store.currentThread.archived_at).toBe(400);
+
+        agentService.unarchiveThread.mockResolvedValue({ data: { ...archived, archived_at: 0 } });
+
+        expect(await store.unarchiveThread("thread-a")).toBe(true);
+        expect(store.threads.map((thread) => thread.id)).toEqual([
+            "thread-new",
+            "thread-a",
+            "thread-old",
+        ]);
+        expect(store.archivedThreads).toEqual([]);
+        expect(store.currentThread.archived_at).toBe(0);
+    });
+
+    it("follows a thread archived and renamed in another tab", () => {
+        const store = useAgentsStore();
+        const thread = {
+            id: "thread-a",
+            title: "Hello",
+            updated_at: 200,
+            archived_at: 0,
+            reply_status: agentReplyStatus.NeedsApproval,
+        };
+
+        store.threads = [{ ...thread }];
+        store.currentThread = { ...thread };
+
+        store.applyThreadChange({
+            ...thread,
+            title: "Launch plan",
+            archived_at: 400,
+            reply_status: agentReplyStatus.Ready,
+        });
+
+        expect(store.threads).toEqual([]);
+        expect(store.archivedThreads.map((item) => item.title)).toEqual(["Launch plan"]);
+        expect(store.archivedThreads[0].reply_status).toBe(agentReplyStatus.NeedsApproval);
+        expect(store.currentThread.title).toBe("Launch plan");
+        expect(store.currentThread.archived_at).toBe(400);
+    });
+
+    it("closes and forgets a deleted thread", async () => {
+        const store = useAgentsStore();
+        const thread = { id: "thread-a", title: "Report", reply_status: agentReplyStatus.Ready };
+
+        store.currentThread = thread;
+        store.threads = [{ ...thread }, { id: "thread-b", title: "Other" }];
+        store.messages = [{ id: "m1", role: "user", text: "Hello" }];
+
+        agentService.deleteThread.mockResolvedValue({});
+
+        const deleted = await store.deleteThread("thread-a");
+
+        expect(deleted).toBe(true);
+        expect(store.threads.map((item) => item.id)).toEqual(["thread-b"]);
+        expect(store.currentThread).toBeNull();
+        expect(store.messages).toEqual([]);
+    });
+
+    it("keeps a thread that could not be deleted", async () => {
+        const store = useAgentsStore();
+
+        store.threads = [{ id: "thread-a", title: "Report" }];
+
+        agentService.deleteThread.mockRejectedValue(new Error("conflict"));
+
+        const deleted = await store.deleteThread("thread-a");
+
+        expect(deleted).toBe(false);
+        expect(store.threads).toHaveLength(1);
+    });
+
+    it("replaces an agent with its saved version", async () => {
+        const store = useAgentsStore();
+
+        store.agents = [
+            { id: "agent-a", name: "Planner" },
+            { id: "agent-b", name: "Helper" },
+        ];
+
+        agentService.updateAgent.mockResolvedValue({
+            data: { id: "agent-a", name: "Weekly planner" },
+        });
+
+        await store.updateAgent("agent-a", { name: "Weekly planner" });
+
+        expect(store.agents.map((agent) => agent.name)).toEqual(["Weekly planner", "Helper"]);
+    });
+
+    it("shows why a save was refused, and a general message otherwise", async () => {
+        const store = useAgentsStore();
+        const alertStore = useAlertStore();
+        const showError = vi.spyOn(alertStore, "showError");
+
+        agentService.updateAgent.mockRejectedValueOnce({
+            response: { status: 400, data: { error: "At most 25 steps." } },
+        });
+
+        await store.updateAgent("agent-a", { name: "Planner" });
+
+        expect(showError).toHaveBeenLastCalledWith("At most 25 steps.");
+
+        agentService.updateAgent.mockRejectedValueOnce({
+            response: { status: 500, data: { error: "agents.save_failed" } },
+        });
+
+        await store.updateAgent("agent-a", { name: "Planner" });
+
+        expect(showError).toHaveBeenLastCalledWith("The agent could not be saved.");
+    });
+
+    it("forgets a deleted agent", async () => {
+        const store = useAgentsStore();
+
+        store.agents = [
+            { id: "agent-a", name: "Planner" },
+            { id: "agent-b", name: "Helper" },
+        ];
+
+        agentService.deleteAgent.mockResolvedValue({});
+
+        const deleted = await store.deleteAgent("agent-a");
+
+        expect(deleted).toBe(true);
+        expect(store.agents.map((agent) => agent.id)).toEqual(["agent-b"]);
+    });
+
     it("puts older messages in front", () => {
         const store = useAgentsStore();
 
@@ -238,5 +613,34 @@ describe("agents store", () => {
 
         expect(ids).toEqual(["m1", "m2", "m3"]);
         expect(store.hasOlderMessages).toBe(false);
+    });
+
+    it("keeps the streamed text when it reloads a reply still being written", async () => {
+        const store = useAgentsStore();
+
+        store.currentThread = { id: "thread-a", reply_status: agentReplyStatus.Writing };
+        store.liveText = "The first part";
+
+        agentService.getThreadMessages.mockResolvedValueOnce({
+            data: {
+                thread: { id: "thread-a", reply_status: agentReplyStatus.Writing },
+                messages: [],
+            },
+        });
+
+        await store.reloadCurrentThread();
+
+        expect(store.liveText).toBe("The first part");
+
+        agentService.getThreadMessages.mockResolvedValueOnce({
+            data: {
+                thread: { id: "thread-a", reply_status: agentReplyStatus.Ready },
+                messages: [],
+            },
+        });
+
+        await store.reloadCurrentThread();
+
+        expect(store.liveText).toBe("");
     });
 });

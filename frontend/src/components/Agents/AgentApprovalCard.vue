@@ -27,10 +27,42 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
 
             <span
+                v-if="total < 2"
                 class="inline-flex flex-none items-center rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20"
             >
                 {{ t("agents.approval.badge") }}
             </span>
+
+            <nav
+                v-else
+                class="flex flex-none items-center gap-x-1"
+                :aria-label="t('agents.approval.badge')"
+            >
+                <BaseButton
+                    variant="ghost"
+                    size="small"
+                    :prepend-icon="ChevronLeftIcon"
+                    :aria-label="t('agents.approval.previous')"
+                    :title="t('agents.approval.previous')"
+                    :is-disabled="position <= 1"
+                    @click="emit('previous')"
+                />
+                <span
+                    class="inline-flex items-center rounded-md bg-amber-50 px-2 py-1 text-xs font-medium tabular-nums text-amber-800 ring-1 ring-inset ring-amber-600/20"
+                    aria-live="polite"
+                >
+                    {{ t("agents.approval.position", { position, total }) }}
+                </span>
+                <BaseButton
+                    variant="ghost"
+                    size="small"
+                    :prepend-icon="ChevronRightIcon"
+                    :aria-label="t('agents.approval.next')"
+                    :title="t('agents.approval.next')"
+                    :is-disabled="position >= total"
+                    @click="emit('next')"
+                />
+            </nav>
         </div>
 
         <dl v-if="approval.details.length" class="divide-y divide-gray-100">
@@ -64,7 +96,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                 {{ t("agents.approval.hint") }}
             </p>
 
-            <div class="flex justify-end gap-x-2">
+            <div class="flex flex-wrap justify-end gap-2">
+                <BaseButton
+                    v-if="total > 1"
+                    variant="secondary"
+                    size="small"
+                    :is-disabled="deciding"
+                    @click="emit('approve-all')"
+                >
+                    {{ t("agents.approval.approve_all", { count: total }) }}
+                </BaseButton>
                 <BaseButton
                     variant="secondary"
                     size="small"
@@ -83,7 +124,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { computed } from "vue";
-import { InformationCircleIcon, ShieldExclamationIcon } from "@heroicons/vue/20/solid";
+import {
+    ChevronLeftIcon,
+    ChevronRightIcon,
+    InformationCircleIcon,
+    ShieldExclamationIcon,
+} from "@heroicons/vue/20/solid";
 import BaseButton from "@/components/BaseButton.vue";
 import { t } from "@/i18n";
 import { useAgentToolLabels } from "@/composables/agents/useAgentToolLabels";
@@ -101,9 +147,17 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    position: {
+        type: Number,
+        default: 1,
+    },
+    total: {
+        type: Number,
+        default: 1,
+    },
 });
 
-const emit = defineEmits(["approve", "decline"]);
+const emit = defineEmits(["approve", "decline", "previous", "next", "approve-all"]);
 
 const { agentToolLabel } = useAgentToolLabels();
 
@@ -144,6 +198,12 @@ function fieldValue(detail) {
 
     if (detail.field === "assignee_id" && detail.value.toLowerCase() === "none") {
         return t.value("agents.approval.unassign");
+    }
+
+    // The server sends an empty list of people as "none", such as a meeting
+    // whose invitees are all removed.
+    if (detail.field.endsWith("_ids") && detail.value === "none") {
+        return t.value("agents.approval.nobody");
     }
 
     if (!yesNoFields.includes(detail.field)) {

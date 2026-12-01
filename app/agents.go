@@ -20,7 +20,9 @@ import (
 const (
 	agentNameMaxLength         = 255
 	agentInstructionsMaxLength = 20000
-	agentThreadListLimit       = 100
+	// The column is TEXT, which holds 65,535 bytes; some characters take four.
+	agentInstructionsMaxBytes = 65535
+	agentThreadListLimit      = 100
 )
 
 func (a *App) agentsEnabled() bool {
@@ -61,8 +63,15 @@ func (a *App) findAgentProvider(providerID string, modelName string) (model.AIPr
 	return model.AIProvider{}, false
 }
 
+func (a *App) addProviderDetails(agent *model.Agent) {
+	provider, found := a.findAgentProvider(agent.ProviderID, agent.Model)
+
+	agent.Available = found
+	agent.ProviderName = provider.Name
+}
+
 func (a *App) GetAgentProviderChoices(user model.User) ([]model.AgentProviderChoice, *model.AppError) {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 
@@ -82,7 +91,7 @@ func (a *App) GetAgentProviderChoices(user model.User) ([]model.AgentProviderCho
 }
 
 func (a *App) GetAgents(ctx context.Context, user model.User) ([]model.Agent, *model.AppError) {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 
@@ -95,19 +104,44 @@ func (a *App) GetAgents(ctx context.Context, user model.User) ([]model.Agent, *m
 		return nil, model.NewAppError("agents.get_failed", http.StatusInternalServerError)
 	}
 
-	return agents, nil
+	usable := []model.Agent{}
+
+	for _, agent := range agents {
+		if !a.agentUsableBy(agent, user) {
+			continue
+		}
+
+		a.addProviderDetails(&agent)
+
+		usable = append(usable, agent)
+	}
+
+	return usable, nil
 }
 
 func (a *App) CreateAgent(ctx context.Context, user model.User, input model.AgentInput) (*model.Agent, *model.AppError) {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
+	}
+
+	if !a.canCreateAgents(user) {
+		return nil, model.NewAppError("agents.forbidden", http.StatusForbidden)
 	}
 
 	if input.IsSystem && user.Role != model.SystemAdminRoleId {
 		return nil, model.NewAppError("agents.forbidden", http.StatusForbidden)
 	}
 
+	if input.Limits != (model.AgentLimits{}) && user.Role != model.SystemAdminRoleId {
+		return nil, model.NewAppError("agents.forbidden", http.StatusForbidden)
+	}
+
 	appErr := a.validateAgentInput(input)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	appErr = a.validateAgentLimits(input.Limits)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -122,6 +156,7 @@ func (a *App) CreateAgent(ctx context.Context, user model.User, input model.Agen
 		Model:         input.Model,
 		ToolOverrides: input.ToolOverrides,
 		IsSystem:      input.IsSystem,
+		Limits:        input.Limits,
 		CreatedBy:     user.ID,
 		CreatedAt:     now,
 		UpdatedAt:     now,
@@ -140,12 +175,18 @@ func (a *App) CreateAgent(ctx context.Context, user model.User, input model.Agen
 		return nil, model.NewAppError("agents.save_failed", http.StatusInternalServerError)
 	}
 
+	a.addProviderDetails(&agent)
+
 	return &agent, nil
 }
 
 func (a *App) UpdateAgent(ctx context.Context, user model.User, agentID string, input model.AgentInput) (*model.Agent, *model.AppError) {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
+	}
+
+	if !a.canCreateAgents(user) {
+		return nil, model.NewAppError("agents.forbidden", http.StatusForbidden)
 	}
 
 	ctx, cancel := a.dbCtx(ctx)
@@ -160,9 +201,22 @@ func (a *App) UpdateAgent(ctx context.Context, user model.User, agentID string, 
 		return nil, model.NewAppError("agents.forbidden", http.StatusForbidden)
 	}
 
+	if input.Limits != agent.Limits && user.Role != model.SystemAdminRoleId {
+		return nil, model.NewAppError("agents.forbidden", http.StatusForbidden)
+	}
+
 	appErr = a.validateAgentInput(input)
 	if appErr != nil {
 		return nil, appErr
+	}
+
+	// Limits saved before an admin lowered the ones for all agents stay
+	// as they are until changed; a reply uses the lower one anyway.
+	if input.Limits != agent.Limits {
+		appErr = a.validateAgentLimits(input.Limits)
+		if appErr != nil {
+			return nil, appErr
+		}
 	}
 
 	agent.Name = strings.TrimSpace(input.Name)
@@ -171,6 +225,7 @@ func (a *App) UpdateAgent(ctx context.Context, user model.User, agentID string, 
 	agent.Model = input.Model
 	agent.ToolOverrides = input.ToolOverrides
 	agent.IsSystem = input.IsSystem
+	agent.Limits = input.Limits
 	agent.UpdatedAt = time.Now().Unix()
 
 	if agent.ToolOverrides == nil {
@@ -183,12 +238,18 @@ func (a *App) UpdateAgent(ctx context.Context, user model.User, agentID string, 
 		return nil, model.NewAppError("agents.save_failed", http.StatusInternalServerError)
 	}
 
+	a.addProviderDetails(agent)
+
 	return agent, nil
 }
 
 func (a *App) DeleteAgent(ctx context.Context, user model.User, agentID string) *model.AppError {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return model.NewAppError("agents.disabled", http.StatusNotFound)
+	}
+
+	if !a.canCreateAgents(user) {
+		return model.NewAppError("agents.forbidden", http.StatusForbidden)
 	}
 
 	ctx, cancel := a.dbCtx(ctx)
@@ -219,7 +280,7 @@ func (a *App) getVisibleAgent(ctx context.Context, user model.User, agentID stri
 		return nil, model.NewAppError("agents.get_failed", http.StatusInternalServerError)
 	}
 
-	if !agentVisibleTo(*agent, user) {
+	if !a.agentUsableBy(*agent, user) {
 		return nil, model.NewAppError("agents.not_found", http.StatusNotFound)
 	}
 
@@ -246,7 +307,8 @@ func (a *App) validateAgentInput(input model.AgentInput) *model.AppError {
 		return model.NewAppError("agents.invalid_name", http.StatusBadRequest)
 	}
 
-	if utf8.RuneCountInString(input.Instructions) > agentInstructionsMaxLength {
+	tooLong := utf8.RuneCountInString(input.Instructions) > agentInstructionsMaxLength
+	if tooLong || len(input.Instructions) > agentInstructionsMaxBytes {
 		return model.NewAppError("agents.instructions_too_long", http.StatusBadRequest)
 	}
 
@@ -262,4 +324,35 @@ func (a *App) validateAgentInput(input model.AgentInput) *model.AppError {
 	}
 
 	return nil
+}
+
+// An agent's own limits may only be lower than the admin's, so the admin's
+// limits stay the ceiling on what one reply can cost.
+func (a *App) validateAgentLimits(limits model.AgentLimits) *model.AppError {
+	settings := a.ConfigStore.Config.AgentSettings
+
+	stepsAllowed := agentOwnLimitAllowed(limits.MaxSteps, agentStepsRange.min, *settings.MaxStepsPerReply)
+	tokensAllowed := agentOwnLimitAllowed(limits.MaxTokens, agentTokensRange.min, *settings.MaxTokensPerReply)
+	timeoutAllowed := agentOwnLimitAllowed(limits.TimeoutSeconds, agentTimeoutRange.min, *settings.ReplyTimeoutSeconds)
+
+	if stepsAllowed && tokensAllowed && timeoutAllowed {
+		return nil
+	}
+
+	appErr := model.NewAppError("agents.invalid_agent_limits", http.StatusBadRequest)
+	appErr.Values = map[string]any{
+		"Steps":   *settings.MaxStepsPerReply,
+		"Tokens":  *settings.MaxTokensPerReply,
+		"Seconds": *settings.ReplyTimeoutSeconds,
+	}
+
+	return appErr
+}
+
+func agentOwnLimitAllowed(value int, lowest int, highest int) bool {
+	if value == 0 {
+		return true
+	}
+
+	return value >= lowest && value <= highest
 }

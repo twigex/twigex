@@ -74,10 +74,15 @@ func (c *ConfigStore) computeEnvLocked() {
 		"TWIGEX_CHANNEL_GIF_ENABLED", "TWIGEX_CHANNEL_GIF_API_KEY",
 	)
 	c.EnvLocked.LinkPreview = hasEnv("TWIGEX_CHANNEL_LINK_PREVIEWS")
-	c.EnvLocked.Agents = hasEnv(
-		"TWIGEX_FEATURE_AGENTS", "TWIGEX_AGENTS_PROVIDER_KIND", "TWIGEX_AGENTS_PROVIDER_NAME",
-		"TWIGEX_AGENTS_PROVIDER_BASE_URL", "TWIGEX_AGENTS_PROVIDER_API_KEY", "TWIGEX_AGENTS_PROVIDER_MODELS",
+	c.EnvLocked.AgentSwitch = hasEnv("TWIGEX_FEATURE_AGENTS")
+	// The other provider variables are ignored without a kind, so they must not
+	// lock the providers either, or the admin could not add one.
+	c.EnvLocked.AgentProviders = hasEnv("TWIGEX_AGENTS_PROVIDER_KIND")
+	c.EnvLocked.AgentLimits = hasEnv(
 		"TWIGEX_AGENTS_MAX_STEPS_PER_REPLY", "TWIGEX_AGENTS_MAX_TOKENS_PER_REPLY", "TWIGEX_AGENTS_REPLY_TIMEOUT_SECONDS",
+	)
+	c.EnvLocked.AgentAccess = hasEnv(
+		"TWIGEX_AGENTS_USE_ACCESS", "TWIGEX_AGENTS_ALLOWED_USERS", "TWIGEX_AGENTS_CREATE_ACCESS",
 	)
 	c.EnvLocked.LDAP = hasEnv(
 		"TWIGEX_LDAP_ENABLED", "TWIGEX_LDAP_HOST", "TWIGEX_LDAP_PORT", "TWIGEX_LDAP_BASE_DN",

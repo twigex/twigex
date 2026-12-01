@@ -25,7 +25,7 @@ func clientConfigApp(knowledgeGraph bool) *App {
 func TestClientConfigSendsFeatureFlagsToSignedInUsers(t *testing.T) {
 	a := clientConfigApp(true)
 
-	clientConfig := a.GetClientConfig(true)
+	clientConfig := a.GetClientConfig(&model.User{ID: "user-a"})
 
 	flags, ok := clientConfig["FeatureFlags"].(map[string]bool)
 	if !ok {
@@ -40,7 +40,7 @@ func TestClientConfigSendsFeatureFlagsToSignedInUsers(t *testing.T) {
 func TestClientConfigHidesFeatureFlagsFromAnonymousUsers(t *testing.T) {
 	a := clientConfigApp(true)
 
-	clientConfig := a.GetClientConfig(false)
+	clientConfig := a.GetClientConfig(nil)
 
 	if _, ok := clientConfig["FeatureFlags"]; ok {
 		t.Fatalf("want no FeatureFlags for anonymous users, got %v", clientConfig["FeatureFlags"])

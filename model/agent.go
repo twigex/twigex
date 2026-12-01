@@ -16,6 +16,8 @@ const (
 	AgentEventReplyFinished  = "agent_reply_finished"
 	AgentEventReplyFailed    = "agent_reply_failed"
 	AgentEventApprovalNeeded = "agent_approval_needed"
+	AgentEventThreadDeleted  = "agent_thread_deleted"
+	AgentEventThreadChanged  = "agent_thread_changed"
 )
 
 const (
@@ -25,6 +27,11 @@ const (
 	AgentReplyStopped       = "stopped"
 	AgentReplyInterrupted   = "interrupted"
 	AgentReplyNeedsApproval = "needs_approval"
+)
+
+const (
+	AgentOutcomeDeclined = "declined"
+	AgentOutcomeNotDone  = "not_done"
 )
 
 type Agent struct {
@@ -40,6 +47,12 @@ type Agent struct {
 	CreatedAt     int64           `json:"created_at"`
 	UpdatedAt     int64           `json:"updated_at"`
 	DeletedAt     int64           `json:"deleted_at"`
+
+	// Available is false while the settings no longer offer the agent's
+	// model, so it cannot reply. Both fields are worked out from the
+	// settings, not stored.
+	Available    bool   `json:"available"`
+	ProviderName string `json:"provider_name"`
 }
 
 // AgentLimits holds an agent's own reply limits. Zero means the limit the
@@ -56,8 +69,14 @@ type AgentThread struct {
 	UserID      string `json:"user_id"`
 	Title       string `json:"title"`
 	ReplyStatus string `json:"reply_status"`
-	CreatedAt   int64  `json:"created_at"`
-	UpdatedAt   int64  `json:"updated_at"`
+	// Why the last reply failed, such as timeout or token_limit; empty
+	// unless the reply status says it ended early.
+	FailureReason string `json:"failure_reason"`
+	CreatedAt     int64  `json:"created_at"`
+	UpdatedAt     int64  `json:"updated_at"`
+	// Zero while the thread is in use. Archiving leaves the reply status as it
+	// was, so a request waiting for approval is still there once unarchived.
+	ArchivedAt int64 `json:"archived_at"`
 }
 
 type AgentMessage struct {
@@ -69,6 +88,7 @@ type AgentMessage struct {
 	ToolCalls    []AgentToolCall `json:"tool_calls"`
 	ToolCallID   string          `json:"tool_call_id"`
 	IsError      bool            `json:"is_error"`
+	Outcome      string          `json:"outcome,omitempty"`
 	InputTokens  int64           `json:"input_tokens"`
 	OutputTokens int64           `json:"output_tokens"`
 	CreatedAt    int64           `json:"created_at"`
@@ -87,6 +107,7 @@ type AgentInput struct {
 	Model         string          `json:"model"`
 	ToolOverrides map[string]bool `json:"tool_overrides"`
 	IsSystem      bool            `json:"is_system"`
+	Limits        AgentLimits     `json:"limits"`
 }
 
 type AgentThreadInput struct {
@@ -96,6 +117,10 @@ type AgentThreadInput struct {
 
 type AgentMessageInput struct {
 	Text string `json:"text"`
+}
+
+type AgentThreadRenameInput struct {
+	Title string `json:"title"`
 }
 
 type AgentThreadMessages struct {
@@ -125,13 +150,31 @@ type AgentProviderChoice struct {
 
 const AgentAPIKeyUnchanged = "********"
 
+const (
+	AgentAccessAdmins   = "admins"
+	AgentAccessSelected = "selected"
+	AgentAccessEveryone = "everyone"
+)
+
 type AgentAdminSettings struct {
 	Enabled             bool                    `json:"enabled"`
 	Providers           []AgentProviderSettings `json:"providers"`
 	MaxStepsPerReply    int                     `json:"max_steps_per_reply"`
 	MaxTokensPerReply   int                     `json:"max_tokens_per_reply"`
 	ReplyTimeoutSeconds int                     `json:"reply_timeout_seconds"`
-	EnvLocked           bool                    `json:"env_locked"`
+	UseAccess           string                  `json:"use_access"`
+	AllowedUserIDs      []string                `json:"allowed_user_ids"`
+	AllowedUsers        []User                  `json:"allowed_users"`
+	CreateAccess        string                  `json:"create_access"`
+	SwitchEnvLocked     bool                    `json:"switch_env_locked"`
+	ProvidersEnvLocked  bool                    `json:"providers_env_locked"`
+	LimitsEnvLocked     bool                    `json:"limits_env_locked"`
+	AccessEnvLocked     bool                    `json:"access_env_locked"`
+}
+
+type AgentAccess struct {
+	CanUse    bool `json:"can_use"`
+	CanCreate bool `json:"can_create"`
 }
 
 type AgentProviderSettings struct {

@@ -23,9 +23,18 @@ const agentEvents = {
     ReplyFinished: "agent_reply_finished",
     ReplyFailed: "agent_reply_failed",
     ApprovalNeeded: "agent_approval_needed",
+    ThreadDeleted: "agent_thread_deleted",
+    ThreadChanged: "agent_thread_changed",
 };
 
-const agentsFeatureFlag = "Agents";
+const agentToolCallStates = {
+    Running: "running",
+    Waiting: "waiting",
+    Done: "done",
+    Failed: "failed",
+    Declined: "declined",
+    NotDone: "not_done",
+};
 
 const agentProviderKinds = {
     OpenRouter: "openrouter",
@@ -36,11 +45,18 @@ const agentProviderKinds = {
 
 const agentAPIKeyUnchanged = "********";
 
+const agentAccess = {
+    Admins: "admins",
+    Selected: "selected",
+    Everyone: "everyone",
+};
+
 export {
     agentRoles,
     agentReplyStatus,
     agentEvents,
-    agentsFeatureFlag,
+    agentToolCallStates,
     agentProviderKinds,
     agentAPIKeyUnchanged,
+    agentAccess,
 };

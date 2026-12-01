@@ -19,15 +19,24 @@ SPDX-License-Identifier: AGPL-3.0-only
             @keydown.enter.exact.prevent="send"
         />
         <div class="flex items-center justify-end gap-x-1.5 px-2 pb-2">
-            <button
+            <span
+                v-if="model"
+                class="mr-auto inline-flex min-w-0 items-center gap-x-1 px-1 text-xs text-gray-400"
+                :title="t('agents.composer.model', { model })"
+            >
+                <CpuChipIcon class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="sr-only">{{ t("agents.composer.model", { model }) }}</span>
+                <span class="truncate" aria-hidden="true">{{ model }}</span>
+            </span>
+            <BaseButton
                 v-if="replying"
-                type="button"
-                class="inline-flex items-center gap-x-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100"
+                variant="secondary"
+                size="small"
+                :prepend-icon="StopIcon"
                 @click="emit('stop')"
             >
-                <StopIcon class="size-4" aria-hidden="true" />
                 {{ t("agents.composer.stop") }}
-            </button>
+            </BaseButton>
             <button
                 v-else
                 type="button"
@@ -51,6 +60,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { computed, onMounted, ref } from "vue";
 import { PaperAirplaneIcon, StopIcon } from "@heroicons/vue/24/solid";
+import { CpuChipIcon } from "@heroicons/vue/24/outline";
+import BaseButton from "@/components/BaseButton.vue";
 import { t } from "@/i18n";
 
 const props = defineProps({
@@ -59,6 +70,10 @@ const props = defineProps({
         default: "agent-composer",
     },
     placeholder: {
+        type: String,
+        default: "",
+    },
+    model: {
         type: String,
         default: "",
     },
@@ -101,6 +116,15 @@ function send() {
     emit("send", text.value.trim());
     text.value = "";
 }
+
+// A message that could not be sent comes back, unless something new was typed.
+function restore(previousText) {
+    if (text.value.trim() === "") {
+        text.value = previousText;
+    }
+}
+
+defineExpose({ restore });
 
 onMounted(() => {
     if (props.autofocus && input.value) {

@@ -6,7 +6,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
     <div class="flex h-full min-h-0 flex-col">
         <header class="h-14 shrink-0 border-b border-gray-200 bg-white">
-            <AgentHeader :title="currentThread?.title || ''" :agent-name="agentName" />
+            <AgentHeader
+                :title="currentThread?.title || ''"
+                :agent-name="agentName"
+                :can-delete="Boolean(currentThread) && !isReplying"
+                @delete="deleteDialogOpen = true"
+            />
         </header>
 
         <div class="relative min-h-0 flex-1">
@@ -45,13 +50,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                     />
 
                     <AgentApprovalCard
-                        v-for="approval in approvals"
-                        :key="approval.tool_call_id"
-                        :approval="approval"
+                        v-if="shownApproval"
+                        :key="shownApproval.tool_call_id"
+                        :approval="shownApproval"
                         :agent-name="agentName"
-                        :deciding="decidingToolCallIds.includes(approval.tool_call_id)"
-                        @approve="agentsStore.decideToolCall(approval.tool_call_id, true)"
-                        @decline="agentsStore.decideToolCall(approval.tool_call_id, false)"
+                        :deciding="approvingAll || isReplying || decidingToolCallIds.length > 0"
+                        :position="shownApprovalIndex + 1"
+                        :total="shownApprovals.length"
+                        @approve-all="approveAllDialogOpen = true"
+                        @approve="agentsStore.decideToolCall(shownApproval.tool_call_id, true)"
+                        @decline="agentsStore.decideToolCall(shownApproval.tool_call_id, false)"
+                        @previous="approvalIndex = shownApprovalIndex - 1"
+                        @next="approvalIndex = shownApprovalIndex + 1"
                     />
 
                     <AgentMessage
@@ -95,31 +105,72 @@ SPDX-License-Identifier: AGPL-3.0-only
         </div>
 
         <div class="shrink-0 border-t border-gray-200 bg-white">
-            <div class="px-4 pb-4 pt-2">
+            <div
+                v-if="isArchived"
+                class="flex flex-wrap items-center justify-center gap-3 px-4 py-4 text-sm text-gray-500"
+                role="status"
+            >
+                <ArchiveBoxIcon class="size-5 shrink-0 text-gray-400" aria-hidden="true" />
+                <span>{{ t("agents.conversation.archived") }}</span>
+                <BaseButton
+                    variant="secondary"
+                    size="small"
+                    :is-loading="unarchiving"
+                    @click="unarchiveThread"
+                >
+                    {{ t("agents.unarchive_thread.button") }}
+                </BaseButton>
+            </div>
+            <div v-else class="px-4 pb-4 pt-2">
                 <AgentComposer
+                    ref="composer"
                     :placeholder="t('agents.composer.placeholder', { agent: agentName })"
+                    :model="agentModel"
                     :replying="isReplying"
-                    :disabled="loadingThread || !currentThread"
+                    :disabled="loadingThread || !currentThread || agentGone"
                     autofocus
                     @send="sendMessage"
                     @stop="agentsStore.stopReply"
                 />
             </div>
         </div>
+
+        <ConfirmDialog
+            :open="deleteDialogOpen"
+            :title="t('agents.delete_thread.title')"
+            :message="t('agents.delete_thread.message')"
+            :confirm-label="t('common.button.delete')"
+            @confirm="deleteThread"
+            @close="deleteDialogOpen = false"
+        />
+
+        <ConfirmDialog
+            :open="approveAllDialogOpen"
+            :title="t('agents.approval.approve_all_title', { count: approvals.length })"
+            :message="approveAllMessage"
+            :confirm-label="t('agents.approval.approve_all_confirm')"
+            @confirm="approveAll"
+            @close="approveAllDialogOpen = false"
+        />
     </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
+import { ArchiveBoxIcon } from "@heroicons/vue/24/outline";
 import { ChevronDownIcon, ExclamationTriangleIcon } from "@heroicons/vue/20/solid";
+import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import AgentHeader from "@/components/Agents/AgentHeader.vue";
 import AgentConversationStart from "@/components/Agents/AgentConversationStart.vue";
 import AgentMessage from "@/components/Agents/AgentMessage.vue";
 import AgentApprovalCard from "@/components/Agents/AgentApprovalCard.vue";
 import AgentComposer from "@/components/Agents/AgentComposer.vue";
 import { t } from "@/i18n";
+import { agentModelLabel } from "@/utils/agents";
 import { onReconnect } from "@/js/websocket";
 import { useAgentsStore } from "@/store/agents";
 import { useChannelScroll } from "@/composables/chat/useChannelScroll";
@@ -147,18 +198,34 @@ const {
     isReplying,
     approvals,
     decidingToolCallIds,
+    agentsLoaded,
 } = storeToRefs(agentsStore);
 
 const scroll = useChannelScroll();
+const composer = ref(null);
 const messageListContainer = scroll.container;
 
+const router = useRouter();
+
 const loadingOlder = ref(false);
+const deleteDialogOpen = ref(false);
 const showScrollButton = ref(false);
+const approvalIndex = ref(0);
+const openedApprovalIds = ref([]);
+const approveAllDialogOpen = ref(false);
+const approvingAll = ref(false);
 
 const failureReasonKeys = {
     timeout: "agents.reply.timeout",
     step_limit: "agents.reply.step_limit",
     token_limit: "agents.reply.token_limit",
+    answer_cut: "agents.reply.answer_cut",
+    provider_key: "agents.reply.provider_key",
+    provider_limit: "agents.reply.provider_limit",
+    provider_model: "agents.reply.provider_model",
+    provider_too_long: "agents.reply.provider_too_long",
+    provider_unavailable: "agents.reply.provider_unavailable",
+    provider_rejected: "agents.reply.provider_rejected",
 };
 
 const agentName = computed(() => {
@@ -171,12 +238,86 @@ const agentName = computed(() => {
     return agent?.name || "";
 });
 
-const rows = computed(() => conversationRows(messages.value));
+const agentModel = computed(() => {
+    if (!currentThread.value) {
+        return "";
+    }
 
-const liveRowToolCalls = computed(() => liveToolCalls(liveTools.value));
+    const agent = agentsStore.agentById(currentThread.value.agent_id);
+
+    return agentModelLabel(agent);
+});
+
+const agentGone = computed(() => {
+    if (!currentThread.value || !agentsLoaded.value) {
+        return false;
+    }
+
+    const agent = agentsStore.agentById(currentThread.value.agent_id);
+
+    return !agent || agent.available === false;
+});
+
+const isArchived = computed(() => Boolean(currentThread.value?.archived_at));
+
+// An archived thread waits, untouched, until it is unarchived.
+const shownApprovals = computed(() => {
+    if (agentGone.value || isArchived.value) {
+        return [];
+    }
+
+    return approvals.value;
+});
+
+// Requests are shown one at a time. Once one is decided it leaves the list,
+// so the same index then points at the request after it.
+const shownApprovalIndex = computed(() => {
+    const lastIndex = shownApprovals.value.length - 1;
+
+    return Math.max(0, Math.min(approvalIndex.value, lastIndex));
+});
+
+const shownApproval = computed(() => {
+    return shownApprovals.value[shownApprovalIndex.value] || null;
+});
+
+const rows = computed(() => {
+    const unanswered = {
+        waitingIds: shownApprovals.value.map((approval) => approval.tool_call_id),
+        replying: isReplying.value || (isDeciding.value && !agentGone.value && !isArchived.value),
+    };
+
+    return conversationRows(messages.value, unanswered);
+});
+
+const isDeciding = computed(() => {
+    return currentThread.value?.reply_status === agentReplyStatus.NeedsApproval;
+});
+
+const savedToolCallIds = computed(() => {
+    const ids = new Set();
+
+    for (const row of rows.value) {
+        for (const toolCall of row.toolCalls) {
+            ids.add(toolCall.id);
+        }
+    }
+
+    return ids;
+});
+
+const liveRowToolCalls = computed(() => {
+    const unsavedTools = liveTools.value.filter((tool) => !savedToolCallIds.value.has(tool.id));
+
+    return liveToolCalls(unsavedTools);
+});
 
 const statusNotice = computed(() => {
     const status = currentThread.value?.reply_status;
+
+    if (agentGone.value && status !== agentReplyStatus.Writing) {
+        return t.value("agents.reply.agent_gone");
+    }
 
     if (status === agentReplyStatus.Stopped) {
         return t.value("agents.reply.stopped");
@@ -194,6 +335,58 @@ const statusNotice = computed(() => {
 
     return "";
 });
+
+const approveAllMessage = computed(() => {
+    const count = approvals.value.length;
+    const unread = approvals.value.filter((approval) => {
+        return !openedApprovalIds.value.includes(approval.tool_call_id);
+    }).length;
+
+    if (unread) {
+        return t.value("agents.approval.approve_all_unread", { count, unread });
+    }
+
+    return t.value("agents.approval.approve_all_message");
+});
+
+async function approveAll() {
+    approveAllDialogOpen.value = false;
+    approvingAll.value = true;
+
+    const toolCallIds = approvals.value.map((approval) => approval.tool_call_id);
+
+    try {
+        await agentsStore.approveAll(toolCallIds);
+    } finally {
+        approvingAll.value = false;
+    }
+}
+
+const unarchiving = ref(false);
+
+async function unarchiveThread() {
+    unarchiving.value = true;
+
+    await agentsStore.unarchiveThread(currentThread.value.id);
+
+    unarchiving.value = false;
+}
+
+async function deleteThread() {
+    deleteDialogOpen.value = false;
+
+    const threadId = currentThread.value?.id;
+
+    if (!threadId) {
+        return;
+    }
+
+    const deleted = await agentsStore.deleteThread(threadId);
+
+    if (deleted) {
+        router.push({ name: "chat-agents" });
+    }
+}
 
 async function loadOlderMessages() {
     loadingOlder.value = true;
@@ -226,12 +419,20 @@ function scrollToLatest() {
 
 async function sendMessage(text) {
     scrollToLatest();
-    await agentsStore.sendMessage(text);
+
+    const sent = await agentsStore.sendMessage(text);
+
+    if (!sent) {
+        composer.value?.restore(text);
+    }
 }
 
 watch(
     () => props.threadId,
     async (threadId) => {
+        approvalIndex.value = 0;
+        openedApprovalIds.value = [];
+
         if (threadId && threadId !== currentThread.value?.id) {
             await agentsStore.openThread(threadId);
         }
@@ -256,19 +457,47 @@ watch(
     () => nextTick(() => scroll.followNewest()),
 );
 
+// A request decided in the background leaves the list, so the one on screen
+// is looked up again to keep it on screen.
+watch(approvals, (list, previousList) => {
+    if (!previousList?.length) {
+        return;
+    }
+
+    const previousIndex = Math.min(approvalIndex.value, previousList.length - 1);
+    const previous = previousList[previousIndex];
+    const index = list.findIndex((item) => item.tool_call_id === previous.tool_call_id);
+
+    if (index >= 0) {
+        approvalIndex.value = index;
+    }
+});
+
+watch(
+    shownApproval,
+    (approval) => {
+        if (approval && !openedApprovalIds.value.includes(approval.tool_call_id)) {
+            openedApprovalIds.value.push(approval.tool_call_id);
+        }
+    },
+    { immediate: true },
+);
+
 let stopListening = null;
 
 onMounted(() => {
-    if (!agentsStore.agents.length) {
-        agentsStore.loadAgents();
-    }
+    agentsStore.loadAgents();
 
     stopListening = onReconnect(() => agentsStore.reloadCurrentThread());
 });
 
+// Nothing reloads a thread that is not on screen, so it is opened afresh
+// when the user comes back to it.
 onUnmounted(() => {
     if (stopListening) {
         stopListening();
     }
+
+    agentsStore.closeThread();
 });
 </script>

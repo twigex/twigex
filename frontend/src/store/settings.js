@@ -38,6 +38,12 @@ export const useSettingsStore = defineStore("settings", {
 
             return flags[name] === true;
         },
+        canUseAgents(state) {
+            return state.config?.AgentAccess?.can_use === true;
+        },
+        canCreateAgents(state) {
+            return state.config?.AgentAccess?.can_create === true;
+        },
     },
 
     actions: {

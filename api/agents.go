@@ -18,9 +18,13 @@ func (a *API) initAgents() {
 	a.BaseRoutes.Agents.HandleFunc("/tools", a.getAgentToolChoices).Methods("GET")
 	a.BaseRoutes.Agents.HandleFunc("/threads", a.getAgentThreads).Methods("GET")
 	a.BaseRoutes.Agents.HandleFunc("/threads", a.createAgentThread).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}", a.renameAgentThread).Methods("PUT")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}", a.deleteAgentThread).Methods("DELETE")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.getAgentThreadMessages).Methods("GET")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.sendAgentMessage).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/stop", a.stopAgentReply).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/archive", a.archiveAgentThread).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/unarchive", a.unarchiveAgentThread).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/tool-calls/{call_id}/approve", a.approveAgentToolCall).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/tool-calls/{call_id}/decline", a.declineAgentToolCall).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/{id}", a.updateAgent).Methods("PUT")
@@ -127,7 +131,9 @@ func (a *API) getAgentThreads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	threads, appErr := a.app.GetAgentThreads(r.Context(), *user)
+	archived := r.URL.Query().Get("archived") == "true"
+
+	threads, appErr := a.app.GetAgentThreads(r.Context(), *user, archived)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -207,6 +213,75 @@ func (a *API) stopAgentReply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	appErr = a.app.StopAgentReply(r.Context(), *user, mux.Vars(r)["id"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) renameAgentThread(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var input model.AgentThreadRenameInput
+	if !decodeBody(w, r, &input) {
+		return
+	}
+
+	thread, appErr := a.app.RenameAgentThread(r.Context(), *user, mux.Vars(r)["id"], input.Title)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, thread)
+}
+
+func (a *API) archiveAgentThread(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	thread, appErr := a.app.ArchiveAgentThread(r.Context(), *user, mux.Vars(r)["id"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, thread)
+}
+
+func (a *API) unarchiveAgentThread(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	thread, appErr := a.app.UnarchiveAgentThread(r.Context(), *user, mux.Vars(r)["id"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, thread)
+}
+
+func (a *API) deleteAgentThread(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	appErr = a.app.DeleteAgentThread(r.Context(), *user, mux.Vars(r)["id"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

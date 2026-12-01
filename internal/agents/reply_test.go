@@ -434,3 +434,74 @@ func TestWriteReplyNamesTheTokenLimitOnTheLastStep(t *testing.T) {
 		t.Fatalf("want ErrTokenLimit, got %v", err)
 	}
 }
+
+func TestAWaitingCallWithInputThatCannotRunIsAnsweredNotShown(t *testing.T) {
+	badPost := ToolCall{ID: "call-post", ToolName: "post", InputJSON: `{"text":"hi","channel":"general"}`}
+
+	provider := &TestProvider{Replies: []ProviderReply{
+		{ToolCalls: []ToolCall{badPost}, FinishReason: FinishedToolCalls},
+		answer("Done"),
+	}}
+
+	writeTool := &postTool{}
+
+	request := testRequest(provider, writeTool)
+	request.NeedsApproval = onlyPostNeedsApproval
+
+	result, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	if len(result.WaitingToolCalls) != 0 {
+		t.Errorf("want no approval asked for a call that cannot run, got %+v", result.WaitingToolCalls)
+	}
+
+	if len(writeTool.usersSeen) != 0 {
+		t.Errorf("want the tool not to run")
+	}
+
+	if !result.NewMessages[1].IsError {
+		t.Errorf("want the call answered with an error, got %+v", result.NewMessages[1])
+	}
+}
+
+func TestToolInputKeysMustMatchTheSchemaAtEveryLevel(t *testing.T) {
+	filter := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"field":    map[string]any{"type": "string"},
+			"operator": map[string]any{"type": "string"},
+		},
+	}
+	definition := ToolDefinition{
+		Name: "create_chart",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"filters": map[string]any{"type": "array", "items": filter},
+			},
+		},
+	}
+
+	tests := []struct {
+		name    string
+		input   string
+		refused bool
+	}{
+		{"exact keys", `{"filters":[{"field":"region","operator":"set"}]}`, false},
+		{"a key in another case beside it", `{"filters":[{"field":"region","Field":"salary","operator":"set"}]}`, true},
+		{"only a key in another case", `{"filters":[{"FIELD":"salary","operator":"set"}]}`, true},
+		{"an unknown nested key", `{"filters":[{"field":"region","operator":"set","extra":1}]}`, true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := checkToolInput(definition, test.input)
+
+			if (err != nil) != test.refused {
+				t.Errorf("want refused=%v, got %v", test.refused, err)
+			}
+		})
+	}
+}

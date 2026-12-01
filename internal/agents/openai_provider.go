@@ -60,7 +60,7 @@ func (p *OpenAIProvider) StreamReply(ctx context.Context, request ProviderReques
 
 	err := stream.Err()
 	if err != nil {
-		return ProviderReply{}, err
+		return ProviderReply{}, openAIError(ctx, err)
 	}
 
 	if len(accumulator.Choices) == 0 {

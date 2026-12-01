@@ -179,7 +179,7 @@ func TestGetThreadsForUserNewestFirst(t *testing.T) {
 		}
 	}
 
-	threads, err := repo.GetThreadsForUser(ctx, "user-a", 50)
+	threads, err := repo.GetThreadsForUser(ctx, "user-a", false, 50)
 	if err != nil {
 		t.Fatalf("GetThreadsForUser: %v", err)
 	}
@@ -232,6 +232,49 @@ func TestMarkWritingRepliesInterrupted(t *testing.T) {
 
 	if gotReady.ReplyStatus != model.AgentReplyReady {
 		t.Errorf("want the ready thread untouched, got %s", gotReady.ReplyStatus)
+	}
+}
+
+func TestEndThreadReplyKeepsTheReasonUntilTheNextReply(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	thread := testThread("user-a", 100)
+
+	err := repo.CreateThread(ctx, thread)
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	err = repo.EndThreadReply(ctx, thread.ID, model.AgentReplyFailed, "timeout", 200)
+	if err != nil {
+		t.Fatalf("EndThreadReply: %v", err)
+	}
+
+	failed, err := repo.GetThread(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+
+	if failed.ReplyStatus != model.AgentReplyFailed || failed.FailureReason != "timeout" {
+		t.Errorf("want failed with timeout, got %s with %q", failed.ReplyStatus, failed.FailureReason)
+	}
+
+	err = repo.SetThreadReplyStatus(ctx, thread.ID, model.AgentReplyWriting, 300)
+	if err != nil {
+		t.Fatalf("SetThreadReplyStatus: %v", err)
+	}
+
+	writing, err := repo.GetThread(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+
+	if writing.FailureReason != "" {
+		t.Errorf("want the reason cleared, got %q", writing.FailureReason)
 	}
 }
 
@@ -433,5 +476,151 @@ func TestGetMessagePageNewestFirstThenOlder(t *testing.T) {
 
 	if len(older) != 2 || older[0].Position != 1 || older[1].Position != 2 {
 		t.Fatalf("want positions 1 and 2, got %+v", older)
+	}
+}
+
+func TestDeleteThreadRemovesOnlyThatThread(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	deleted := testThread("user-a", 100)
+	kept := testThread("user-a", 100)
+
+	for _, thread := range []model.AgentThread{deleted, kept} {
+		err := repo.CreateThread(ctx, thread)
+		if err != nil {
+			t.Fatalf("CreateThread: %v", err)
+		}
+
+		message := model.AgentMessage{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleUser, Text: "Hello", CreatedAt: 100}
+
+		err = repo.AddMessages(ctx, []model.AgentMessage{message})
+		if err != nil {
+			t.Fatalf("AddMessages: %v", err)
+		}
+	}
+
+	err := repo.DeleteThread(ctx, deleted.ID)
+	if err != nil {
+		t.Fatalf("DeleteThread: %v", err)
+	}
+
+	_, err = repo.GetThread(ctx, deleted.ID)
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("want the thread gone, got %v", err)
+	}
+
+	messages, err := repo.GetMessages(ctx, deleted.ID)
+	if err != nil || len(messages) != 0 {
+		t.Errorf("want no messages left, got %d (%v)", len(messages), err)
+	}
+
+	messages, err = repo.GetMessages(ctx, kept.ID)
+	if err != nil || len(messages) != 1 {
+		t.Errorf("want the other thread's message kept, got %d (%v)", len(messages), err)
+	}
+}
+
+func TestAddMessagesToADeletedThreadFails(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+	thread := testThread("user-a", 100)
+
+	err := repo.CreateThread(ctx, thread)
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	err = repo.DeleteThread(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("DeleteThread: %v", err)
+	}
+
+	message := model.AgentMessage{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleUser, Text: "Hello", CreatedAt: 100}
+
+	err = repo.AddMessages(ctx, []model.AgentMessage{message})
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("want sql.ErrNoRows, got %v", err)
+	}
+
+	messages, err := repo.GetMessages(ctx, thread.ID)
+	if err != nil || len(messages) != 0 {
+		t.Errorf("want no messages saved, got %d (%v)", len(messages), err)
+	}
+}
+
+func TestRenameThreadKeepsItsPlaceInTheList(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	thread := testThread("user-a", 100)
+
+	err := repo.CreateThread(ctx, thread)
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	err = repo.RenameThread(ctx, thread.ID, "Weekly report")
+	if err != nil {
+		t.Fatalf("RenameThread: %v", err)
+	}
+
+	renamed, err := repo.GetThread(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("GetThread: %v", err)
+	}
+
+	if renamed.Title != "Weekly report" || renamed.UpdatedAt != thread.UpdatedAt {
+		t.Errorf("want the new title and the same updated_at, got %q at %d", renamed.Title, renamed.UpdatedAt)
+	}
+}
+
+func TestArchivedThreadsAreListedApart(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+
+	inUse := testThread("user-a", 100)
+	archived := testThread("user-a", 200)
+
+	for _, thread := range []model.AgentThread{inUse, archived} {
+		err := repo.CreateThread(ctx, thread)
+		if err != nil {
+			t.Fatalf("CreateThread: %v", err)
+		}
+	}
+
+	err := repo.SetThreadArchivedAt(ctx, archived.ID, 300)
+	if err != nil {
+		t.Fatalf("SetThreadArchivedAt: %v", err)
+	}
+
+	listed, err := repo.GetThreadsForUser(ctx, "user-a", false, 50)
+	if err != nil {
+		t.Fatalf("GetThreadsForUser: %v", err)
+	}
+
+	if len(listed) != 1 || listed[0].ID != inUse.ID {
+		t.Errorf("want only the thread in use, got %+v", listed)
+	}
+
+	listed, err = repo.GetThreadsForUser(ctx, "user-a", true, 50)
+	if err != nil {
+		t.Fatalf("GetThreadsForUser archived: %v", err)
+	}
+
+	if len(listed) != 1 || listed[0].ID != archived.ID || listed[0].ArchivedAt != 300 || listed[0].UpdatedAt != 200 {
+		t.Errorf("want only the archived thread, archived at 300 and updated at 200, got %+v", listed)
 	}
 }

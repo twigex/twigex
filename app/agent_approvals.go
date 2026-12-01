@@ -21,6 +21,8 @@ const (
 	agentDeclinedText    = "The user declined this action, so it was not done."
 	agentSkippedText     = "The user sent a new message instead of approving this action, so it was not done."
 	agentToolOffText     = "This tool is turned off for this agent, so the action was not done."
+	agentNotFinishedText = "This action was stopped or interrupted before its result was saved, so it may or may not have been done. Check before doing it again."
+	// Only text quoted for context is shortened; what will run is shown in full.
 	agentApprovalTextMax = 2000
 )
 
@@ -76,6 +78,21 @@ var agentApprovalFieldOrder = []string{
 	"text",
 }
 
+func agentToolCallOutcome(message model.AgentMessage) string {
+	if message.Role != model.AgentRoleToolResult {
+		return ""
+	}
+
+	switch message.Text {
+	case agentDeclinedText, agentSkippedText:
+		return model.AgentOutcomeDeclined
+	case agentNotFinishedText, agentToolOffText:
+		return model.AgentOutcomeNotDone
+	default:
+		return ""
+	}
+}
+
 func (a *App) agentToolChangesData(toolName string) bool {
 	for _, entry := range a.agentToolList() {
 		if entry.tool.Definition().Name == toolName {
@@ -118,7 +135,12 @@ func waitingToolCalls(history []model.AgentMessage) []model.AgentToolCall {
 	return waiting
 }
 
-func skippedToolCallAnswers(threadID string, waiting []model.AgentToolCall) []model.AgentMessage {
+func skippedToolCallAnswers(threadID string, waiting []model.AgentToolCall, replyStatus string) []model.AgentMessage {
+	text := agentNotFinishedText
+	if replyStatus == model.AgentReplyNeedsApproval {
+		text = agentSkippedText
+	}
+
 	answers := []agents.Message{}
 
 	for _, toolCall := range waiting {
@@ -128,7 +150,7 @@ func skippedToolCallAnswers(threadID string, waiting []model.AgentToolCall) []mo
 			InputJSON: toolCall.InputJSON,
 		}
 
-		answers = append(answers, agents.ToolErrorResult(call, agentSkippedText))
+		answers = append(answers, agents.ToolErrorResult(call, text))
 	}
 
 	return storedAgentMessages(threadID, answers)
@@ -143,7 +165,7 @@ func (a *App) DeclineAgentToolCall(ctx context.Context, user model.User, threadI
 }
 
 func (a *App) decideAgentToolCall(ctx context.Context, user model.User, threadID string, toolCallID string, approved bool) *model.AppError {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 
@@ -180,6 +202,12 @@ func (a *App) decideAgentToolCall(ctx context.Context, user model.User, threadID
 	release := func() {
 		a.agentReplies.finish(threadID)
 		cancelReply()
+	}
+
+	appErr = a.refuseArchivedAgentThread(dbCtx, threadID)
+	if appErr != nil {
+		release()
+		return appErr
 	}
 
 	changed, err := a.Store.Agents.ChangeThreadReplyStatus(dbCtx, threadID, model.AgentReplyNeedsApproval, model.AgentReplyWriting, time.Now().Unix())
@@ -263,7 +291,7 @@ func (a *App) continueAgentReply(ctx context.Context, cancel context.CancelFunc,
 	job.history = append(job.history, stored...)
 
 	if ctx.Err() != nil {
-		status, reason := agentReplyFailure(ctx, ctx.Err())
+		status, reason := a.agentReplyFailure(ctx, ctx.Err())
 
 		a.endAgentReply(saveCtx, job, status, reason, release)
 
@@ -327,9 +355,9 @@ func (a *App) answerWaitingToolCall(ctx context.Context, job agentReplyJob, tool
 
 	a.sendAgentReplyEvent(job.user.ID, job.thread.ID, agents.ReplyEvent{Type: agents.EventToolStarted, ToolCall: &call})
 
-	timeout := time.Duration(*a.ConfigStore.Config.AgentSettings.ReplyTimeoutSeconds) * time.Second
+	limits := agentReplyLimits(a.ConfigStore.Config.AgentSettings, job.agent.Limits)
 
-	toolCtx, cancel := context.WithTimeout(ctx, timeout)
+	toolCtx, cancel := context.WithTimeout(ctx, limits.Timeout)
 	defer cancel()
 
 	result := agents.RunToolCall(toolCtx, job.user, tools, call)
@@ -357,7 +385,7 @@ func (a *App) askForApproval(ctx context.Context, job agentReplyJob, waiting []m
 }
 
 func (a *App) endAgentReply(ctx context.Context, job agentReplyJob, status string, reason string, release func()) {
-	err := a.Store.Agents.SetThreadReplyStatus(ctx, job.thread.ID, status, time.Now().Unix())
+	err := a.Store.Agents.EndThreadReply(ctx, job.thread.ID, status, reason, time.Now().Unix())
 	if err != nil {
 		tlog.Errorw("Failed to set agent reply status", "thread_id", job.thread.ID, "error", err)
 	}
@@ -476,6 +504,14 @@ func (n *agentApprovalNames) detail(field string, value any) (model.AgentApprova
 			return detail, detail.Value != ""
 		}
 
+		// An empty list can mean "nobody", such as a meeting whose invitees
+		// are all removed, so it is shown rather than left out.
+		if len(typed) == 0 {
+			detail.Value = "none"
+
+			return detail, true
+		}
+
 		ids := []string{}
 
 		for _, item := range typed {
@@ -537,7 +573,7 @@ func (n *agentApprovalNames) describe(field string, value string) (string, bool)
 		return n.graphTypeName(value)
 	}
 
-	return shortenApprovalText(value), false
+	return value, false
 }
 
 func (n *agentApprovalNames) describeList(field string, ids []string) (string, bool) {
@@ -847,5 +883,5 @@ func describeFilters(filters []any) string {
 		}
 	}
 
-	return shortenApprovalText(strings.Join(lines, "\n"))
+	return strings.Join(lines, "\n")
 }

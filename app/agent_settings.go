@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -27,7 +28,21 @@ const (
 	agentSettingMaxStepsPerReply    = "agents.max_steps_per_reply"
 	agentSettingMaxTokensPerReply   = "agents.max_tokens_per_reply"
 	agentSettingReplyTimeoutSeconds = "agents.reply_timeout_seconds"
+	agentSettingUseAccess           = "agents.use_access"
+	agentSettingAllowedUserIDs      = "agents.allowed_user_ids"
+	agentSettingCreateAccess        = "agents.create_access"
 )
+
+var agentUseAccessValues = []string{
+	model.AgentAccessAdmins,
+	model.AgentAccessSelected,
+	model.AgentAccessEveryone,
+}
+
+var agentCreateAccessValues = []string{
+	model.AgentAccessAdmins,
+	model.AgentAccessEveryone,
+}
 
 var agentProviderKinds = []string{
 	agents.ProviderKindOpenRouter,
@@ -49,6 +64,10 @@ var (
 
 func (r agentLimitRange) contains(value int) bool {
 	return value >= r.min && value <= r.max
+}
+
+func (r agentLimitRange) clamp(value int) int {
+	return min(max(value, r.min), r.max)
 }
 
 func (a *App) GetAgentSettings(user model.User) (*model.AgentAdminSettings, *model.AppError) {
@@ -78,13 +97,31 @@ func (a *App) GetAgentSettings(user model.User) (*model.AgentAdminSettings, *mod
 		providers = append(providers, providerSettings)
 	}
 
+	allowedUsers, appErr := a.agentAllowedUsers(config.AgentSettings.AllowedUserIDs)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	allowedUserIDs := []string{}
+
+	for _, allowedUser := range allowedUsers {
+		allowedUserIDs = append(allowedUserIDs, allowedUser.ID)
+	}
+
 	settings := model.AgentAdminSettings{
 		Enabled:             *config.FeatureFlags.Agents,
 		Providers:           providers,
 		MaxStepsPerReply:    *config.AgentSettings.MaxStepsPerReply,
 		MaxTokensPerReply:   *config.AgentSettings.MaxTokensPerReply,
 		ReplyTimeoutSeconds: *config.AgentSettings.ReplyTimeoutSeconds,
-		EnvLocked:           a.ConfigStore.EnvLocked.Agents,
+		UseAccess:           *config.AgentSettings.UseAccess,
+		AllowedUserIDs:      allowedUserIDs,
+		AllowedUsers:        allowedUsers,
+		CreateAccess:        *config.AgentSettings.CreateAccess,
+		SwitchEnvLocked:     a.ConfigStore.EnvLocked.AgentSwitch,
+		ProvidersEnvLocked:  a.ConfigStore.EnvLocked.AgentProviders,
+		LimitsEnvLocked:     a.ConfigStore.EnvLocked.AgentLimits,
+		AccessEnvLocked:     a.ConfigStore.EnvLocked.AgentAccess,
 	}
 
 	return &settings, nil
@@ -95,48 +132,170 @@ func (a *App) UpdateAgentSettings(user model.User, settings model.AgentAdminSett
 		return model.NewAppError("session.not_authorized", http.StatusForbidden)
 	}
 
-	if a.ConfigStore.EnvLocked.Agents {
+	envLocked := a.ConfigStore.EnvLocked
+
+	if envLocked.AgentSwitch && envLocked.AgentProviders && envLocked.AgentLimits && envLocked.AgentAccess {
 		return model.NewAppError("settings.env_locked", http.StatusForbidden)
 	}
 
-	appErr := validateAgentLimits(settings)
-	if appErr != nil {
-		return appErr
+	batch := map[string]string{}
+
+	if !envLocked.AgentSwitch {
+		batch[agentSettingEnabled] = strconv.FormatBool(settings.Enabled)
 	}
 
-	providers, appErr := a.agentProvidersFromSettings(settings.Providers)
-	if appErr != nil {
-		return appErr
+	var providers []model.AIProvider
+
+	if !envLocked.AgentProviders {
+		checkedProviders, storedProviders, appErr := a.agentProvidersToSave(settings)
+		if appErr != nil {
+			return appErr
+		}
+
+		batch[agentSettingProviders] = storedProviders
+		providers = checkedProviders
 	}
 
-	storedProviders, err := encryptAgentProviders(*a.ConfigStore.Config.ServerSettings.AtRestEncryptKey, providers)
-	if err != nil {
-		tlog.Errorw("Failed to encrypt agent provider keys", "error", err)
-		return model.NewAppError("settings.encrypt_failed", http.StatusInternalServerError)
+	if !envLocked.AgentLimits {
+		appErr := validateAgentLimits(settings)
+		if appErr != nil {
+			return appErr
+		}
+
+		batch[agentSettingMaxStepsPerReply] = strconv.Itoa(settings.MaxStepsPerReply)
+		batch[agentSettingMaxTokensPerReply] = strconv.Itoa(settings.MaxTokensPerReply)
+		batch[agentSettingReplyTimeoutSeconds] = strconv.Itoa(settings.ReplyTimeoutSeconds)
 	}
 
-	batch := map[string]string{
-		agentSettingEnabled:             strconv.FormatBool(settings.Enabled),
-		agentSettingProviders:           storedProviders,
-		agentSettingMaxStepsPerReply:    strconv.Itoa(settings.MaxStepsPerReply),
-		agentSettingMaxTokensPerReply:   strconv.Itoa(settings.MaxTokensPerReply),
-		agentSettingReplyTimeoutSeconds: strconv.Itoa(settings.ReplyTimeoutSeconds),
+	var allowedUserIDs []string
+
+	if !envLocked.AgentAccess {
+		accessBatch, checkedUserIDs, appErr := a.agentAccessSettingsBatch(settings)
+		if appErr != nil {
+			return appErr
+		}
+
+		maps.Copy(batch, accessBatch)
+		allowedUserIDs = checkedUserIDs
 	}
 
-	err = a.Store.SystemSettings.UpdateBatch(batch)
+	err := a.Store.SystemSettings.UpdateBatch(batch)
 	if err != nil {
 		tlog.Errorw("Failed to update agent settings", "error", err)
 		return model.NewAppError("settings.update_failed", http.StatusInternalServerError)
 	}
 
 	config := a.ConfigStore.Config
-	config.FeatureFlags.Agents = model.NewBool(settings.Enabled)
-	config.AgentSettings.Providers = providers
-	config.AgentSettings.MaxStepsPerReply = model.NewInt(settings.MaxStepsPerReply)
-	config.AgentSettings.MaxTokensPerReply = model.NewInt(settings.MaxTokensPerReply)
-	config.AgentSettings.ReplyTimeoutSeconds = model.NewInt(settings.ReplyTimeoutSeconds)
+
+	if !envLocked.AgentSwitch {
+		config.FeatureFlags.Agents = model.NewBool(settings.Enabled)
+	}
+
+	if !envLocked.AgentProviders {
+		config.AgentSettings.Providers = providers
+	}
+
+	if !envLocked.AgentLimits {
+		config.AgentSettings.MaxStepsPerReply = model.NewInt(settings.MaxStepsPerReply)
+		config.AgentSettings.MaxTokensPerReply = model.NewInt(settings.MaxTokensPerReply)
+		config.AgentSettings.ReplyTimeoutSeconds = model.NewInt(settings.ReplyTimeoutSeconds)
+	}
+
+	if !envLocked.AgentAccess {
+		config.AgentSettings.UseAccess = model.NewString(settings.UseAccess)
+		config.AgentSettings.AllowedUserIDs = allowedUserIDs
+		config.AgentSettings.CreateAccess = model.NewString(settings.CreateAccess)
+	}
 
 	return nil
+}
+
+func (a *App) agentProvidersToSave(settings model.AgentAdminSettings) ([]model.AIProvider, string, *model.AppError) {
+	providers, appErr := a.agentProvidersFromSettings(settings.Providers)
+	if appErr != nil {
+		return nil, "", appErr
+	}
+
+	storedProviders, err := encryptAgentProviders(*a.ConfigStore.Config.ServerSettings.AtRestEncryptKey, providers)
+	if err != nil {
+		tlog.Errorw("Failed to encrypt agent provider keys", "error", err)
+		return nil, "", model.NewAppError("settings.encrypt_failed", http.StatusInternalServerError)
+	}
+
+	return providers, storedProviders, nil
+}
+
+func (a *App) agentAccessSettingsBatch(settings model.AgentAdminSettings) (map[string]string, []string, *model.AppError) {
+	appErr := validateAgentAccess(settings)
+	if appErr != nil {
+		return nil, nil, appErr
+	}
+
+	allowedUsers, appErr := a.agentAllowedUsers(settings.AllowedUserIDs)
+	if appErr != nil {
+		return nil, nil, appErr
+	}
+
+	allowedUserIDs := []string{}
+
+	for _, allowedUser := range allowedUsers {
+		allowedUserIDs = append(allowedUserIDs, allowedUser.ID)
+	}
+
+	storedUserIDs, err := json.Marshal(allowedUserIDs)
+	if err != nil {
+		tlog.Errorw("Failed to encode agent users", "error", err)
+		return nil, nil, model.NewAppError("settings.update_failed", http.StatusInternalServerError)
+	}
+
+	batch := map[string]string{
+		agentSettingUseAccess:      settings.UseAccess,
+		agentSettingAllowedUserIDs: string(storedUserIDs),
+		agentSettingCreateAccess:   settings.CreateAccess,
+	}
+
+	return batch, allowedUserIDs, nil
+}
+
+func validateAgentAccess(settings model.AgentAdminSettings) *model.AppError {
+	if !slices.Contains(agentUseAccessValues, settings.UseAccess) {
+		return model.NewAppError("agents.invalid_access", http.StatusBadRequest)
+	}
+
+	if !slices.Contains(agentCreateAccessValues, settings.CreateAccess) {
+		return model.NewAppError("agents.invalid_access", http.StatusBadRequest)
+	}
+
+	return nil
+}
+
+// Users who were deleted or deactivated are left out, so the list only ever
+// names people who can still sign in.
+func (a *App) agentAllowedUsers(userIDs []string) ([]model.User, *model.AppError) {
+	ids := []string{}
+
+	for _, id := range userIDs {
+		id = strings.TrimSpace(id)
+
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+
+	if len(ids) == 0 {
+		return []model.User{}, nil
+	}
+
+	ctx, cancel := a.dbCtx(context.Background())
+	defer cancel()
+
+	users, err := a.Store.User.GetActiveByIDs(ctx, ids)
+	if err != nil {
+		tlog.Errorw("Failed to get agent users", "error", err)
+		return nil, model.NewAppError("agents.get_failed", http.StatusInternalServerError)
+	}
+
+	return users, nil
 }
 
 const agentModelListTimeout = 20 * time.Second
@@ -416,12 +575,14 @@ func decryptAgentProviders(encryptKey string, value string) ([]model.AIProvider,
 	return providers, nil
 }
 
-func loadAgentSettings(all map[string]string, encryptKey string, config *model.ServerConfig) error {
+func loadAgentSwitch(all map[string]string, config *model.ServerConfig) {
 	if value := all[agentSettingEnabled]; value != "" {
 		enabled := parse.Bool(value, false)
 		config.FeatureFlags.Agents = &enabled
 	}
+}
 
+func loadAgentProviders(all map[string]string, encryptKey string, config *model.ServerConfig) error {
 	if value := all[agentSettingProviders]; value != "" {
 		providers, err := decryptAgentProviders(encryptKey, value)
 		if err != nil {
@@ -431,6 +592,10 @@ func loadAgentSettings(all map[string]string, encryptKey string, config *model.S
 		config.AgentSettings.Providers = providers
 	}
 
+	return nil
+}
+
+func loadAgentLimits(all map[string]string, config *model.ServerConfig) {
 	if value := all[agentSettingMaxStepsPerReply]; value != "" {
 		steps := parse.Int(value, *config.AgentSettings.MaxStepsPerReply)
 		config.AgentSettings.MaxStepsPerReply = &steps
@@ -444,6 +609,27 @@ func loadAgentSettings(all map[string]string, encryptKey string, config *model.S
 	if value := all[agentSettingReplyTimeoutSeconds]; value != "" {
 		timeout := parse.Int(value, *config.AgentSettings.ReplyTimeoutSeconds)
 		config.AgentSettings.ReplyTimeoutSeconds = &timeout
+	}
+}
+
+func loadAgentAccessSettings(all map[string]string, config *model.ServerConfig) error {
+	if value := all[agentSettingUseAccess]; value != "" {
+		config.AgentSettings.UseAccess = model.NewString(value)
+	}
+
+	if value := all[agentSettingAllowedUserIDs]; value != "" {
+		userIDs := []string{}
+
+		err := json.Unmarshal([]byte(value), &userIDs)
+		if err != nil {
+			return fmt.Errorf("failed to read agent users: %w", err)
+		}
+
+		config.AgentSettings.AllowedUserIDs = userIDs
+	}
+
+	if value := all[agentSettingCreateAccess]; value != "" {
+		config.AgentSettings.CreateAccess = model.NewString(value)
 	}
 
 	return nil

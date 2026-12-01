@@ -15,11 +15,24 @@ SPDX-License-Identifier: AGPL-3.0-only
                 {{ agentName }}
             </span>
         </div>
+
+        <BaseButton
+            v-if="canDelete"
+            variant="ghost"
+            color="text-gray-400 hover:bg-gray-100 hover:text-red-600"
+            class="ml-auto"
+            :prepend-icon="TrashIcon"
+            :aria-label="t('agents.delete_thread.button')"
+            :title="t('agents.delete_thread.button')"
+            @click="emit('delete')"
+        />
     </div>
 </template>
 
 <script setup>
-import { SparklesIcon } from "@heroicons/vue/24/outline";
+import { SparklesIcon, TrashIcon } from "@heroicons/vue/24/outline";
+import BaseButton from "@/components/BaseButton.vue";
+import { t } from "@/i18n";
 
 defineProps({
     title: {
@@ -30,5 +43,11 @@ defineProps({
         type: String,
         default: "",
     },
+    canDelete: {
+        type: Boolean,
+        default: false,
+    },
 });
+
+const emit = defineEmits(["delete"]);
 </script>

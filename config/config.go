@@ -18,14 +18,17 @@ const (
 )
 
 type EnvLockedSettings struct {
-	SMTP        bool
-	Office      bool
-	Video       bool
-	GIF         bool
-	LinkPreview bool
-	LDAP        bool
-	License     bool
-	Agents      bool
+	SMTP           bool
+	Office         bool
+	Video          bool
+	GIF            bool
+	LinkPreview    bool
+	LDAP           bool
+	License        bool
+	AgentSwitch    bool
+	AgentProviders bool
+	AgentLimits    bool
+	AgentAccess    bool
 }
 
 type ConfigStore struct {
@@ -165,6 +168,9 @@ func (c *ConfigStore) loadAgentSettings() {
 	setInt(&c.Config.AgentSettings.MaxStepsPerReply, "TWIGEX_AGENTS_MAX_STEPS_PER_REPLY")
 	setInt(&c.Config.AgentSettings.MaxTokensPerReply, "TWIGEX_AGENTS_MAX_TOKENS_PER_REPLY")
 	setInt(&c.Config.AgentSettings.ReplyTimeoutSeconds, "TWIGEX_AGENTS_REPLY_TIMEOUT_SECONDS")
+	setStr(&c.Config.AgentSettings.UseAccess, "TWIGEX_AGENTS_USE_ACCESS")
+	setStrSlice(&c.Config.AgentSettings.AllowedUserIDs, "TWIGEX_AGENTS_ALLOWED_USERS")
+	setStr(&c.Config.AgentSettings.CreateAccess, "TWIGEX_AGENTS_CREATE_ACCESS")
 
 	kind := os.Getenv("TWIGEX_AGENTS_PROVIDER_KIND")
 	if kind == "" {

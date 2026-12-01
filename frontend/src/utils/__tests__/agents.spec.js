@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { conversationRows, liveToolCalls } from "@/utils/agents";
+import { agentModelLabel, conversationRows, liveToolCalls } from "@/utils/agents";
 
 describe("conversationRows", () => {
     it("joins the tool steps and the answer of one reply into one row", () => {
@@ -24,19 +24,13 @@ describe("conversationRows", () => {
         expect(rows).toHaveLength(2);
         expect(rows[1].text).toBe("I found nothing.");
         expect(rows[1].toolCalls).toEqual([
-            {
-                id: "c1",
-                toolName: "search_messages",
-                isError: true,
-                running: false,
-                waiting: false,
-            },
+            { id: "c1", toolName: "search_messages", state: "failed" },
         ]);
         expect(rows[1].createdAt).toBe(11);
     });
 
-    it("marks a tool call without a result as waiting", () => {
-        const messages = [
+    function postStep() {
+        return [
             { id: "m1", role: "user", text: "Post the summary" },
             {
                 id: "m2",
@@ -49,11 +43,45 @@ describe("conversationRows", () => {
             },
             { id: "m3", role: "tool_result", text: "[]", tool_call_id: "c1" },
         ];
+    }
 
-        const toolCalls = conversationRows(messages)[1].toolCalls;
+    it("marks a call as waiting while its approval card is shown", () => {
+        const toolCalls = conversationRows(postStep(), { waitingIds: ["c2"] })[1].toolCalls;
 
-        expect(toolCalls[0].waiting).toBe(false);
-        expect(toolCalls[1].waiting).toBe(true);
+        expect(toolCalls[0].state).toBe("done");
+        expect(toolCalls[1].state).toBe("waiting");
+    });
+
+    it("marks a call without a result as running while the reply goes on", () => {
+        const toolCalls = conversationRows(postStep(), { replying: true })[1].toolCalls;
+
+        expect(toolCalls[1].state).toBe("running");
+    });
+
+    it("marks a call without a result as not done once nothing will answer it", () => {
+        const toolCalls = conversationRows(postStep())[1].toolCalls;
+
+        expect(toolCalls[1].state).toBe("not_done");
+    });
+
+    it("tells declined and cut-off actions apart from failed ones", () => {
+        const messages = [
+            ...postStep(),
+            {
+                id: "m4",
+                role: "tool_result",
+                text: "declined",
+                tool_call_id: "c2",
+                is_error: true,
+                outcome: "declined",
+            },
+        ];
+
+        expect(conversationRows(messages)[1].toolCalls[1].state).toBe("declined");
+
+        messages[3].outcome = "not_done";
+
+        expect(conversationRows(messages)[1].toolCalls[1].state).toBe("not_done");
     });
 
     it("keeps separate user messages as separate rows", () => {
@@ -75,7 +103,21 @@ describe("liveToolCalls", () => {
 
         const calls = liveToolCalls(tools);
 
-        expect(calls[0].running).toBe(true);
-        expect(calls[1].running).toBe(false);
+        expect(calls[0].state).toBe("running");
+        expect(calls[1].state).toBe("done");
+    });
+});
+
+describe("agentModelLabel", () => {
+    it("names the provider before the model", () => {
+        const agent = { provider_name: "OpenRouter", model: "gpt-5-mini" };
+
+        expect(agentModelLabel(agent)).toBe("OpenRouter · gpt-5-mini");
+    });
+
+    it("shows only the model when the provider is no longer set up", () => {
+        const agent = { provider_name: "", model: "gpt-5-mini" };
+
+        expect(agentModelLabel(agent)).toBe("gpt-5-mini");
     });
 });

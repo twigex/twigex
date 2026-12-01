@@ -812,10 +812,14 @@ type AgentStore interface {
 	GetAgentsForUser(ctx context.Context, userID string) ([]model.Agent, error)
 	CreateThread(ctx context.Context, thread model.AgentThread) error
 	GetThread(ctx context.Context, id string) (*model.AgentThread, error)
-	GetThreadsForUser(ctx context.Context, userID string, limit int) ([]model.AgentThread, error)
+	GetThreadsForUser(ctx context.Context, userID string, archived bool, limit int) ([]model.AgentThread, error)
 	SetThreadReplyStatus(ctx context.Context, threadID string, status string, updatedAt int64) error
+	EndThreadReply(ctx context.Context, threadID string, status string, reason string, updatedAt int64) error
 	ChangeThreadReplyStatus(ctx context.Context, threadID string, fromStatus string, toStatus string, updatedAt int64) (bool, error)
 	MarkWritingRepliesInterrupted(ctx context.Context, updatedAt int64) error
+	DeleteThread(ctx context.Context, threadID string) error
+	RenameThread(ctx context.Context, threadID string, title string) error
+	SetThreadArchivedAt(ctx context.Context, threadID string, archivedAt int64) error
 	AddMessages(ctx context.Context, messages []model.AgentMessage) error
 	GetMessages(ctx context.Context, threadID string) ([]model.AgentMessage, error)
 	GetMessagePage(ctx context.Context, threadID string, beforePosition int, limit int) ([]model.AgentMessage, error)

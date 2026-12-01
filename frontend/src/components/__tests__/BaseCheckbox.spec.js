@@ -80,4 +80,12 @@ describe("Checkbox", () => {
 
         expect(w.find("input").element.checked).toBe(true);
     });
+
+    it("can be locked so it cannot be changed", () => {
+        const w = mount(BaseCheckbox, {
+            props: { modelValue: true, label: "Locked", disabled: true },
+        });
+
+        expect(w.find("input").attributes("disabled")).toBeDefined();
+    });
 });

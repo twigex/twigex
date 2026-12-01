@@ -47,6 +47,7 @@ func newAgentSettingsTestApp(settingsStore *fakeAgentSettingsStore) *App {
 		Store: store.Store{SystemSettings: settingsStore},
 		ConfigStore: config.ConfigStore{
 			Config: &model.ServerConfig{
+				SqlSettings:    model.SqlSettings{QueryTimeout: model.NewInt(25)},
 				ServerSettings: model.ServerSettings{AtRestEncryptKey: model.NewString(agentSettingsTestKey)},
 				FeatureFlags:   model.FeatureFlags{Agents: model.NewBool(false)},
 				AgentSettings:  agentSettings,
@@ -70,6 +71,8 @@ func validAgentAdminSettings() model.AgentAdminSettings {
 		MaxStepsPerReply:    10,
 		MaxTokensPerReply:   100000,
 		ReplyTimeoutSeconds: 180,
+		UseAccess:           model.AgentAccessAdmins,
+		CreateAccess:        model.AgentAccessAdmins,
 	}
 }
 
@@ -102,7 +105,10 @@ func TestAgentSettingsNeedAdmin(t *testing.T) {
 
 func TestUpdateAgentSettingsRefusedWhenSetByEnvironment(t *testing.T) {
 	a := newAgentSettingsTestApp(&fakeAgentSettingsStore{})
-	a.ConfigStore.EnvLocked.Agents = true
+	a.ConfigStore.EnvLocked.AgentSwitch = true
+	a.ConfigStore.EnvLocked.AgentProviders = true
+	a.ConfigStore.EnvLocked.AgentLimits = true
+	a.ConfigStore.EnvLocked.AgentAccess = true
 
 	appErr := a.UpdateAgentSettings(agentTestAdmin(), validAgentAdminSettings())
 	if appErr == nil || appErr.Status != http.StatusForbidden {
@@ -196,9 +202,12 @@ func TestAgentSettingsSurviveARestart(t *testing.T) {
 	restarted := newAgentSettingsTestApp(&fakeAgentSettingsStore{})
 	restartedConfig := restarted.ConfigStore.Config
 
-	err := loadAgentSettings(settingsStore.saved, agentSettingsTestKey, restartedConfig)
+	loadAgentSwitch(settingsStore.saved, restartedConfig)
+	loadAgentLimits(settingsStore.saved, restartedConfig)
+
+	err := loadAgentProviders(settingsStore.saved, agentSettingsTestKey, restartedConfig)
 	if err != nil {
-		t.Fatalf("loadAgentSettings: %v", err)
+		t.Fatalf("loadAgentProviders: %v", err)
 	}
 
 	if !*restartedConfig.FeatureFlags.Agents {
@@ -329,5 +338,53 @@ func TestListAgentProviderModelsSaysWhenTheProviderFails(t *testing.T) {
 	_, appErr := a.ListAgentProviderModels(context.Background(), agentTestAdmin(), provider)
 	if appErr == nil || appErr.ID != "agents.models_failed" {
 		t.Fatalf("want agents.models_failed, got %v", appErr)
+	}
+}
+
+func TestProvidersCanBeSavedWhenOnlyTheSwitchComesFromTheEnvironment(t *testing.T) {
+	settingsStore := &fakeAgentSettingsStore{}
+	a := newAgentSettingsTestApp(settingsStore)
+	a.ConfigStore.EnvLocked.AgentSwitch = true
+	settings := validAgentAdminSettings()
+	settings.Enabled = true
+	settings.Providers[0].APIKey = "new-secret"
+	settings.MaxStepsPerReply = 20
+
+	appErr := a.UpdateAgentSettings(agentTestAdmin(), settings)
+	if appErr != nil {
+		t.Fatalf("UpdateAgentSettings: %v", appErr)
+	}
+
+	if _, saved := settingsStore.saved[agentSettingEnabled]; saved {
+		t.Error("want the switch from the environment left alone")
+	}
+
+	if _, saved := settingsStore.saved[agentSettingProviders]; !saved {
+		t.Error("want the providers saved")
+	}
+
+	config := a.ConfigStore.Config
+
+	if *config.FeatureFlags.Agents {
+		t.Error("want the switch kept as the environment set it")
+	}
+
+	if config.AgentSettings.Providers[0].APIKey != "new-secret" || *config.AgentSettings.MaxStepsPerReply != 20 {
+		t.Errorf("want the new provider key and limit in use, got %+v", config.AgentSettings)
+	}
+}
+
+func TestAgentSettingsSayWhichPartsTheEnvironmentSets(t *testing.T) {
+	a := newAgentSettingsTestApp(&fakeAgentSettingsStore{})
+	a.ConfigStore.EnvLocked.AgentSwitch = true
+	a.ConfigStore.EnvLocked.AgentLimits = true
+
+	settings, appErr := a.GetAgentSettings(agentTestAdmin())
+	if appErr != nil {
+		t.Fatalf("GetAgentSettings: %v", appErr)
+	}
+
+	if !settings.SwitchEnvLocked || settings.ProvidersEnvLocked || !settings.LimitsEnvLocked || settings.AccessEnvLocked {
+		t.Errorf("want only the switch and limits locked, got %+v", settings)
 	}
 }

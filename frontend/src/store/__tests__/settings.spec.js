@@ -39,4 +39,20 @@ describe("isFeatureEnabled", () => {
 
         expect(settingsStore.isFeatureEnabled("KnowledgeGraph")).toBe(false);
     });
+
+    it("says what the user may do with agents", () => {
+        const settingsStore = useSettingsStore();
+
+        settingsStore.setConfig({ AgentAccess: { can_use: true, can_create: false } });
+
+        expect(settingsStore.canUseAgents).toBe(true);
+        expect(settingsStore.canCreateAgents).toBe(false);
+    });
+
+    it("allows nothing with agents before the config has loaded", () => {
+        const settingsStore = useSettingsStore();
+
+        expect(settingsStore.canUseAgents).toBe(false);
+        expect(settingsStore.canCreateAgents).toBe(false);
+    });
 });

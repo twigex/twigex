@@ -83,7 +83,7 @@ func (a *App) agentToolsFor(toolOverrides map[string]bool) []agents.Tool {
 }
 
 func (a *App) GetAgentToolChoices(user model.User) ([]model.AgentToolChoice, *model.AppError) {
-	if !a.agentsEnabled() {
+	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
 

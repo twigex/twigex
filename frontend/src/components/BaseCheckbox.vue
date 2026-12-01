@@ -12,6 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     :checked="modelValue"
                     :aria-describedby="description ? `${id}-description` : undefined"
                     type="checkbox"
+                    :disabled="disabled"
                     class="col-start-1 row-start-1 appearance-none rounded border border-gray-300 bg-white checked:border-indigo-600 checked:bg-indigo-600 indeterminate:border-indigo-600 indeterminate:bg-indigo-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:border-gray-300 disabled:bg-gray-100 disabled:checked:bg-gray-100 forced-colors:appearance-auto"
                     @change="$emit('update:modelValue', $event.target.checked)"
                 />
@@ -61,6 +62,10 @@ defineProps({
     description: {
         type: String,
         default: "",
+    },
+    disabled: {
+        type: Boolean,
+        default: false,
     },
 });
 

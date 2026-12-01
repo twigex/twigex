@@ -12,16 +12,14 @@ func (a *API) initConfig() {
 }
 
 func (a *API) getClientConfig(w http.ResponseWriter, r *http.Request) {
-
-	config := a.app.GetClientConfig(false)
-
-	_, appErr := a.app.GetCurrentUser(r)
+	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
+		config := a.app.GetClientConfig(nil)
 		respondJSON(w, http.StatusOK, config)
 		return
 	}
 
-	config = a.app.GetClientConfig(true)
+	config := a.app.GetClientConfig(user)
 
 	respondJSON(w, http.StatusOK, config)
 }

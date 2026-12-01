@@ -522,8 +522,23 @@ func (a *App) LoadSystemSettings() error {
 		}
 	}
 
-	if !a.ConfigStore.EnvLocked.Agents {
-		err = loadAgentSettings(all, encryptKey, cfg)
+	if !a.ConfigStore.EnvLocked.AgentSwitch {
+		loadAgentSwitch(all, cfg)
+	}
+
+	if !a.ConfigStore.EnvLocked.AgentProviders {
+		err = loadAgentProviders(all, encryptKey, cfg)
+		if err != nil {
+			return err
+		}
+	}
+
+	if !a.ConfigStore.EnvLocked.AgentLimits {
+		loadAgentLimits(all, cfg)
+	}
+
+	if !a.ConfigStore.EnvLocked.AgentAccess {
+		err = loadAgentAccessSettings(all, cfg)
 		if err != nil {
 			return err
 		}
