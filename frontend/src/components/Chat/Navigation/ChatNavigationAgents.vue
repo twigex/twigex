@@ -61,6 +61,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                             class="ml-auto shrink-0 text-indigo-600"
                             :label="t('agents.reply.writing')"
                         />
+                        <span
+                            v-else-if="thread.reply_status === agentReplyStatus.NeedsApproval"
+                            class="ml-auto shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20"
+                        >
+                            {{ t("agents.approval.badge") }}
+                        </span>
                     </a>
                 </li>
             </ul>

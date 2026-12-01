@@ -148,6 +148,14 @@
     "translation": "Agent wciąż odpowiada. Poczekaj lub zatrzymaj odpowiedź."
   },
   {
+    "id": "agents.no_approval_waiting",
+    "translation": "To działanie zostało już zatwierdzone lub odrzucone."
+  },
+  {
+    "id": "agents.approval_not_found",
+    "translation": "To działanie nie czeka już na zatwierdzenie."
+  },
+  {
     "id": "agents.agent_unavailable",
     "translation": "Ten agent nie jest już dostępny."
   },

@@ -100,6 +100,24 @@ func (f *fakeAgentStore) SetThreadReplyStatus(_ context.Context, threadID string
 	return nil
 }
 
+func (f *fakeAgentStore) ChangeThreadReplyStatus(_ context.Context, threadID string, fromStatus string, toStatus string, updatedAt int64) (bool, error) {
+	f.mu.Lock()
+	thread := f.threads[threadID]
+	if thread.ReplyStatus != fromStatus {
+		f.mu.Unlock()
+		return false, nil
+	}
+
+	thread.ReplyStatus = toStatus
+	thread.UpdatedAt = updatedAt
+	f.threads[threadID] = thread
+	f.mu.Unlock()
+
+	f.statuses <- toStatus
+
+	return true, nil
+}
+
 func (f *fakeAgentStore) AddMessages(_ context.Context, messages []model.AgentMessage) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

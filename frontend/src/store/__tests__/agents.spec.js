@@ -8,6 +8,8 @@ vi.mock("@/services/agentService", () => ({
     default: {
         getThreadMessages: vi.fn(),
         sendMessage: vi.fn(),
+        approveToolCall: vi.fn(),
+        declineToolCall: vi.fn(),
     },
 }));
 
@@ -132,6 +134,90 @@ describe("agents store", () => {
         const ids = store.messages.map((message) => message.id);
 
         expect(ids).toEqual(["m1", "m2", "m3"]);
+    });
+
+    it("shows the approvals of the open thread when its reply pauses", () => {
+        const store = useAgentsStore();
+        const thread = writingThread("thread-a");
+        const approval = { tool_call_id: "call-1", tool_name: "post_message", details: [] };
+
+        store.currentThread = thread;
+        store.threads = [{ ...thread }];
+        agentService.getThreadMessages.mockReturnValue(new Promise(() => {}));
+
+        store.handleReplyEvent(agentEvents.ApprovalNeeded, {
+            thread_id: "thread-a",
+            approvals: [approval],
+        });
+
+        expect(store.approvals).toEqual([approval]);
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.NeedsApproval);
+        expect(store.threads[0].reply_status).toBe(agentReplyStatus.NeedsApproval);
+    });
+
+    it("marks another thread as needing approval without showing its cards", () => {
+        const store = useAgentsStore();
+
+        store.currentThread = writingThread("thread-a");
+        store.threads = [writingThread("thread-b")];
+
+        store.handleReplyEvent(agentEvents.ApprovalNeeded, {
+            thread_id: "thread-b",
+            approvals: [{ tool_call_id: "call-1", tool_name: "post_message", details: [] }],
+        });
+
+        expect(store.approvals).toEqual([]);
+        expect(store.threads[0].reply_status).toBe(agentReplyStatus.NeedsApproval);
+    });
+
+    it("carries the reply on after the last approval", async () => {
+        const store = useAgentsStore();
+
+        store.currentThread = { id: "thread-a", reply_status: agentReplyStatus.NeedsApproval };
+        store.approvals = [{ tool_call_id: "call-1", tool_name: "post_message", details: [] }];
+        agentService.approveToolCall.mockResolvedValue({});
+
+        await store.decideToolCall("call-1", true);
+
+        expect(agentService.approveToolCall).toHaveBeenCalledWith("thread-a", "call-1");
+        expect(store.approvals).toEqual([]);
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.Writing);
+        expect(store.decidingToolCallIds).toEqual([]);
+    });
+
+    it("keeps waiting while other approvals are left", async () => {
+        const store = useAgentsStore();
+
+        store.currentThread = { id: "thread-a", reply_status: agentReplyStatus.NeedsApproval };
+        store.approvals = [
+            { tool_call_id: "call-1", tool_name: "post_message", details: [] },
+            { tool_call_id: "call-2", tool_name: "post_message", details: [] },
+        ];
+        agentService.declineToolCall.mockResolvedValue({});
+
+        await store.decideToolCall("call-1", false);
+
+        expect(agentService.declineToolCall).toHaveBeenCalledWith("thread-a", "call-1");
+        expect(store.approvals.map((item) => item.tool_call_id)).toEqual(["call-2"]);
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.NeedsApproval);
+    });
+
+    it("reloads the thread when a decision fails", async () => {
+        const store = useAgentsStore();
+        const thread = { id: "thread-a", reply_status: agentReplyStatus.NeedsApproval };
+        const approval = { tool_call_id: "call-1", tool_name: "post_message", details: [] };
+
+        store.currentThread = thread;
+        store.approvals = [approval];
+        agentService.approveToolCall.mockRejectedValue(new Error("conflict"));
+        agentService.getThreadMessages.mockResolvedValue({
+            data: { thread, messages: [], approvals: [approval] },
+        });
+
+        await store.decideToolCall("call-1", true);
+        await vi.waitFor(() => expect(agentService.getThreadMessages).toHaveBeenCalled());
+
+        expect(store.decidingToolCallIds).toEqual([]);
     });
 
     it("puts older messages in front", () => {

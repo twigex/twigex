@@ -109,10 +109,23 @@ func (a *App) GetAgentThreadMessages(ctx context.Context, user model.User, threa
 	hasOlder := len(messages) > 0 && messages[0].Position > 0
 
 	result := model.AgentThreadMessages{
-		Thread:   *thread,
-		Messages: messages,
-		HasOlder: hasOlder,
+		Thread:    *thread,
+		Messages:  messages,
+		HasOlder:  hasOlder,
+		Approvals: []model.AgentApproval{},
 	}
+
+	if thread.ReplyStatus != model.AgentReplyNeedsApproval {
+		return &result, nil
+	}
+
+	history, err := a.Store.Agents.GetMessages(ctx, threadID)
+	if err != nil {
+		tlog.Errorw("Failed to get agent messages", "thread_id", threadID, "error", err)
+		return nil, model.NewAppError("agents.get_failed", http.StatusInternalServerError)
+	}
+
+	result.Approvals = a.agentApprovals(ctx, user, waitingToolCalls(history))
 
 	return &result, nil
 }
@@ -280,6 +293,12 @@ func (a *App) startAgentReply(ctx context.Context, user model.User, thread model
 }
 
 func (a *App) saveUserMessage(ctx context.Context, threadID string, text string) (*model.AgentMessage, []model.AgentMessage, error) {
+	history, err := a.Store.Agents.GetMessages(ctx, threadID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	newMessages := skippedToolCallAnswers(threadID, waitingToolCalls(history))
 	now := time.Now().Unix()
 
 	message := model.AgentMessage{
@@ -290,7 +309,9 @@ func (a *App) saveUserMessage(ctx context.Context, threadID string, text string)
 		CreatedAt: now,
 	}
 
-	err := a.Store.Agents.AddMessages(ctx, []model.AgentMessage{message})
+	newMessages = append(newMessages, message)
+
+	err = a.Store.Agents.AddMessages(ctx, newMessages)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -300,7 +321,7 @@ func (a *App) saveUserMessage(ctx context.Context, threadID string, text string)
 		return nil, nil, err
 	}
 
-	history, err := a.Store.Agents.GetMessages(ctx, threadID)
+	history, err = a.Store.Agents.GetMessages(ctx, threadID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -317,8 +338,10 @@ type agentReplyJob struct {
 }
 
 func (a *App) writeAgentReply(ctx context.Context, cancel context.CancelFunc, job agentReplyJob) {
-	defer a.agentReplies.finish(job.thread.ID)
-	defer cancel()
+	release := func() {
+		a.agentReplies.finish(job.thread.ID)
+		cancel()
+	}
 
 	result, err := a.runAgentReply(ctx, job)
 
@@ -332,6 +355,22 @@ func (a *App) writeAgentReply(ctx context.Context, cancel context.CancelFunc, jo
 		tlog.Errorw("Failed to save agent reply", "thread_id", job.thread.ID, "error", saveErr)
 	}
 
+	waitingForApproval := len(result.WaitingToolCalls) > 0
+
+	// Stop pressed while the other tools of the step ran ends the reply
+	// instead of asking for approval.
+	if err == nil && waitingForApproval {
+		err = ctx.Err()
+	}
+
+	if err == nil && saveErr == nil && waitingForApproval {
+		history := append(job.history, newMessages...)
+
+		a.askForApproval(saveCtx, job, waitingToolCalls(history), release)
+
+		return
+	}
+
 	status := model.AgentReplyReady
 	reason := ""
 
@@ -340,24 +379,7 @@ func (a *App) writeAgentReply(ctx context.Context, cancel context.CancelFunc, jo
 		tlog.Infow("Agent reply ended early", "thread_id", job.thread.ID, "reason", reason, "error", err)
 	}
 
-	err = a.Store.Agents.SetThreadReplyStatus(saveCtx, job.thread.ID, status, time.Now().Unix())
-	if err != nil {
-		tlog.Errorw("Failed to set agent reply status", "thread_id", job.thread.ID, "error", err)
-	}
-
-	if status == model.AgentReplyReady {
-		a.sendAgentEvent(job.user.ID, model.AgentEventReplyFinished, map[string]any{
-			"thread_id": job.thread.ID,
-		})
-
-		return
-	}
-
-	a.sendAgentEvent(job.user.ID, model.AgentEventReplyFailed, map[string]any{
-		"thread_id": job.thread.ID,
-		"status":    status,
-		"reason":    reason,
-	})
+	a.endAgentReply(saveCtx, job, status, reason, release)
 }
 
 func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.ReplyResult, error) {
@@ -374,14 +396,18 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 		Timeout:   time.Duration(*settings.ReplyTimeoutSeconds) * time.Second,
 	}
 
+	instructions := strings.TrimSpace(job.agent.Instructions + "\n\n" + agentCurrentTimeNote(job.user, time.Now()))
+
 	request := agents.ReplyRequest{
 		User:         job.user,
 		Provider:     provider,
 		Model:        job.agent.Model,
-		Instructions: job.agent.Instructions,
+		Instructions: instructions,
 		History:      agentHistory(job.history),
 		Tools:        a.agentToolsFor(job.agent.ToolOverrides),
-		Limits:       limits,
+		Limits:       agentLimitsLeft(limits, job.history),
+
+		NeedsApproval: a.agentToolChangesData,
 	}
 
 	onEvent := func(event agents.ReplyEvent) {

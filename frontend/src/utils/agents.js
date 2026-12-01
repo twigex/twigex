@@ -3,22 +3,29 @@
 
 import { agentRoles } from "@/constants/agents";
 
-function failedToolCallIds(messages) {
-    const failedIds = new Set();
+function toolCallIdsWithResults(messages, onlyFailed) {
+    const ids = new Set();
 
     for (const message of messages) {
-        if (message.role === agentRoles.ToolResult && message.is_error) {
-            failedIds.add(message.tool_call_id);
+        if (message.role !== agentRoles.ToolResult) {
+            continue;
         }
+
+        if (onlyFailed && !message.is_error) {
+            continue;
+        }
+
+        ids.add(message.tool_call_id);
     }
 
-    return failedIds;
+    return ids;
 }
 
 // One reply can be saved as several agent messages: one per tool step, then
 // the answer. Chat shows a reply as one message, so they are joined here.
 export function conversationRows(messages) {
-    const failedIds = failedToolCallIds(messages);
+    const answeredIds = toolCallIdsWithResults(messages, false);
+    const failedIds = toolCallIdsWithResults(messages, true);
     const rows = [];
 
     for (const message of messages) {
@@ -34,6 +41,7 @@ export function conversationRows(messages) {
                 toolName: toolCall.tool_name,
                 isError: failedIds.has(toolCall.id),
                 running: false,
+                waiting: !answeredIds.has(toolCall.id),
             });
         }
 
@@ -70,6 +78,7 @@ export function liveToolCalls(liveTools) {
             toolName: tool.toolName,
             isError: tool.isError,
             running: !tool.finished,
+            waiting: false,
         };
     });
 }

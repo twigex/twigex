@@ -10,19 +10,21 @@ const (
 )
 
 const (
-	AgentEventReplyText     = "agent_reply_text"
-	AgentEventToolStarted   = "agent_tool_started"
-	AgentEventToolFinished  = "agent_tool_finished"
-	AgentEventReplyFinished = "agent_reply_finished"
-	AgentEventReplyFailed   = "agent_reply_failed"
+	AgentEventReplyText      = "agent_reply_text"
+	AgentEventToolStarted    = "agent_tool_started"
+	AgentEventToolFinished   = "agent_tool_finished"
+	AgentEventReplyFinished  = "agent_reply_finished"
+	AgentEventReplyFailed    = "agent_reply_failed"
+	AgentEventApprovalNeeded = "agent_approval_needed"
 )
 
 const (
-	AgentReplyReady       = "ready"
-	AgentReplyWriting     = "writing"
-	AgentReplyFailed      = "failed"
-	AgentReplyStopped     = "stopped"
-	AgentReplyInterrupted = "interrupted"
+	AgentReplyReady         = "ready"
+	AgentReplyWriting       = "writing"
+	AgentReplyFailed        = "failed"
+	AgentReplyStopped       = "stopped"
+	AgentReplyInterrupted   = "interrupted"
+	AgentReplyNeedsApproval = "needs_approval"
 )
 
 type Agent struct {
@@ -97,9 +99,22 @@ type AgentMessageInput struct {
 }
 
 type AgentThreadMessages struct {
-	Thread   AgentThread    `json:"thread"`
-	Messages []AgentMessage `json:"messages"`
-	HasOlder bool           `json:"has_older"`
+	Thread    AgentThread     `json:"thread"`
+	Messages  []AgentMessage  `json:"messages"`
+	HasOlder  bool            `json:"has_older"`
+	Approvals []AgentApproval `json:"approvals"`
+}
+
+type AgentApproval struct {
+	ToolCallID string                `json:"tool_call_id"`
+	ToolName   string                `json:"tool_name"`
+	Details    []AgentApprovalDetail `json:"details"`
+}
+
+type AgentApprovalDetail struct {
+	Field    string `json:"field"`
+	Value    string `json:"value"`
+	NotFound bool   `json:"not_found"`
 }
 
 type AgentProviderChoice struct {
@@ -126,4 +141,10 @@ type AgentProviderSettings struct {
 	BaseURL string   `json:"base_url"`
 	APIKey  string   `json:"api_key"`
 	Models  []string `json:"models"`
+}
+
+type AgentToolChoice struct {
+	Name        string `json:"name"`
+	OnByDefault bool   `json:"on_by_default"`
+	ChangesData bool   `json:"changes_data"`
 }

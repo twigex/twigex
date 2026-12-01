@@ -225,3 +225,212 @@ func TestWriteReplyProviderError(t *testing.T) {
 		t.Fatal("want an error when the provider fails")
 	}
 }
+
+type postTool struct {
+	echoTool
+}
+
+func (t *postTool) Definition() ToolDefinition {
+	definition := t.echoTool.Definition()
+	definition.Name = "post"
+
+	return definition
+}
+
+func onlyPostNeedsApproval(toolName string) bool {
+	return toolName == "post"
+}
+
+func TestWriteReplyWaitsForApprovalAfterRunningTheOtherTools(t *testing.T) {
+	readCall := ToolCall{ID: "call-read", ToolName: "echo", InputJSON: `{"text":"read"}`}
+	postCall := ToolCall{ID: "call-post", ToolName: "post", InputJSON: `{"text":"post"}`}
+
+	provider := &TestProvider{Replies: []ProviderReply{
+		{ToolCalls: []ToolCall{postCall, readCall}, FinishReason: FinishedToolCalls},
+		answer("Should not be asked for"),
+	}}
+
+	readTool := &echoTool{}
+	writeTool := &postTool{}
+
+	request := testRequest(provider, readTool)
+	request.Tools = append(request.Tools, writeTool)
+	request.NeedsApproval = onlyPostNeedsApproval
+
+	events := []ReplyEvent{}
+
+	result, err := WriteReply(context.Background(), request, collectEvents(&events))
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	if len(provider.Requests) != 1 {
+		t.Fatalf("want the model asked once, asked %d times", len(provider.Requests))
+	}
+
+	if len(readTool.usersSeen) != 1 {
+		t.Errorf("want the read tool run once, ran %d times", len(readTool.usersSeen))
+	}
+
+	if len(writeTool.usersSeen) != 0 {
+		t.Errorf("want the write tool not run, ran %d times", len(writeTool.usersSeen))
+	}
+
+	if len(result.WaitingToolCalls) != 1 || result.WaitingToolCalls[0].ID != "call-post" {
+		t.Fatalf("want call-post waiting, got %+v", result.WaitingToolCalls)
+	}
+
+	if len(result.NewMessages) != 2 {
+		t.Fatalf("want the agent message and one tool result, got %d messages", len(result.NewMessages))
+	}
+
+	if result.NewMessages[1].ToolCallID != "call-read" {
+		t.Errorf("want the read call answered, got %q", result.NewMessages[1].ToolCallID)
+	}
+
+	waitingEvents := 0
+
+	for _, event := range events {
+		if event.Type == EventToolWaiting {
+			waitingEvents++
+		}
+
+		if event.Type == EventReplyFinished || event.Type == EventReplyFailed {
+			t.Errorf("want no finish event while waiting, got %s", event.Type)
+		}
+	}
+
+	if waitingEvents != 1 {
+		t.Errorf("want 1 waiting event, got %d", waitingEvents)
+	}
+}
+
+func TestWriteReplyRunsEveryToolWhenNothingNeedsApproval(t *testing.T) {
+	provider := &TestProvider{Replies: []ProviderReply{echoCall(`{"text":"hi"}`), answer("Done")}}
+	tool := &echoTool{}
+
+	request := testRequest(provider, tool)
+	request.NeedsApproval = onlyPostNeedsApproval
+
+	result, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	if len(result.WaitingToolCalls) != 0 {
+		t.Errorf("want nothing waiting, got %+v", result.WaitingToolCalls)
+	}
+
+	if len(tool.usersSeen) != 1 {
+		t.Errorf("want the tool run once, ran %d times", len(tool.usersSeen))
+	}
+}
+
+func TestRunToolCallChecksTheInput(t *testing.T) {
+	tool := &echoTool{}
+	call := ToolCall{ID: "call-1", ToolName: "echo", InputJSON: `{"other":"x"}`}
+
+	result := RunToolCall(context.Background(), model.User{ID: "user-a"}, []Tool{tool}, call)
+
+	if !result.IsError {
+		t.Errorf("want an error result for an unknown input field, got %+v", result)
+	}
+
+	if len(tool.usersSeen) != 0 {
+		t.Errorf("want the tool not run, ran %d times", len(tool.usersSeen))
+	}
+}
+
+func TestWriteReplyKeepsNoEmptyAnswer(t *testing.T) {
+	provider := &TestProvider{Replies: []ProviderReply{answer("")}}
+	events := []ReplyEvent{}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, &echoTool{}), collectEvents(&events))
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	if len(result.NewMessages) != 0 {
+		t.Errorf("want no new messages, got %d", len(result.NewMessages))
+	}
+
+	lastEvent := events[len(events)-1]
+	if lastEvent.Type != EventReplyFinished {
+		t.Errorf("want last event %s, got %s", EventReplyFinished, lastEvent.Type)
+	}
+}
+
+func TestWriteReplyFailsWhenTheAnswerIsCut(t *testing.T) {
+	cutAnswer := ProviderReply{Text: "The first half", FinishReason: FinishedTokenLimit}
+	provider := &TestProvider{Replies: []ProviderReply{cutAnswer}}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, &echoTool{}), func(ReplyEvent) {})
+	if !errors.Is(err, ErrAnswerCut) {
+		t.Fatalf("want ErrAnswerCut, got %v", err)
+	}
+
+	if len(result.NewMessages) != 1 || result.NewMessages[0].Text != "The first half" {
+		t.Errorf("want the cut text kept, got %+v", result.NewMessages)
+	}
+}
+
+func TestWriteReplyDoesNotRunACutToolCall(t *testing.T) {
+	cutCall := echoCall(`{}`)
+	cutCall.FinishReason = FinishedTokenLimit
+
+	provider := &TestProvider{Replies: []ProviderReply{cutCall, answer("Done")}}
+	tool := &echoTool{}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, tool), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	if len(tool.usersSeen) != 0 {
+		t.Errorf("want the cut call not run, ran %d times", len(tool.usersSeen))
+	}
+
+	toolResult := result.NewMessages[1]
+	if !toolResult.IsError || toolResult.ToolCallID != "call-1" {
+		t.Errorf("want an error result for the cut call, got %+v", toolResult)
+	}
+}
+
+type panicTool struct{}
+
+func (t *panicTool) Definition() ToolDefinition {
+	return ToolDefinition{Name: "echo", InputSchema: map[string]any{"type": "object"}}
+}
+
+func (t *panicTool) Run(ctx context.Context, user model.User, inputJSON string) (string, error) {
+	panic("broken tool")
+}
+
+func TestWriteReplyTurnsAToolPanicIntoAnError(t *testing.T) {
+	provider := &TestProvider{Replies: []ProviderReply{echoCall(`{}`), answer("Done")}}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, &panicTool{}), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	toolResult := result.NewMessages[1]
+	if !toolResult.IsError {
+		t.Errorf("want an error result, got %+v", toolResult)
+	}
+}
+
+func TestWriteReplyNamesTheTokenLimitOnTheLastStep(t *testing.T) {
+	expensiveCall := echoCall(`{"text":"hi"}`)
+	expensiveCall.TokenUsage = TokenUsage{InputTokens: 20000}
+
+	provider := &TestProvider{Replies: []ProviderReply{expensiveCall}}
+
+	request := testRequest(provider, &echoTool{})
+	request.Limits.MaxSteps = 1
+
+	_, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if !errors.Is(err, ErrTokenLimit) {
+		t.Fatalf("want ErrTokenLimit, got %v", err)
+	}
+}

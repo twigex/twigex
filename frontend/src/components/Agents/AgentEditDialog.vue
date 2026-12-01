@@ -10,7 +10,8 @@ SPDX-License-Identifier: AGPL-3.0-only
         :confirm-label="t('common.button.create')"
         :confirm-disabled="!canSave"
         :loading="saving"
-        width="sm:max-w-xl"
+        width="sm:max-w-2xl"
+        scrollable
         @confirm="save"
         @close="emit('close')"
     >
@@ -41,6 +42,34 @@ SPDX-License-Identifier: AGPL-3.0-only
             />
             <p v-else class="text-sm text-gray-500">{{ t("agents.form.no_models") }}</p>
 
+            <fieldset v-if="readTools.length">
+                <legend :class="labelClass">{{ t("agents.form.read_tools") }}</legend>
+                <p class="mt-1 text-xs text-gray-500">{{ t("agents.form.tools_help") }}</p>
+                <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <BaseCheckbox
+                        v-for="tool in readTools"
+                        :key="tool.name"
+                        v-model="form.toolStates[tool.name]"
+                        :label="agentToolLabel(tool.name)"
+                    />
+                </div>
+            </fieldset>
+
+            <fieldset v-if="writeTools.length">
+                <legend :class="labelClass">{{ t("agents.form.write_tools") }}</legend>
+                <p class="mt-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    {{ t("agents.form.write_tools_help") }}
+                </p>
+                <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <BaseCheckbox
+                        v-for="tool in writeTools"
+                        :key="tool.name"
+                        v-model="form.toolStates[tool.name]"
+                        :label="agentToolLabel(tool.name)"
+                    />
+                </div>
+            </fieldset>
+
             <BaseCheckbox
                 v-if="isAdmin"
                 v-model="form.isSystem"
@@ -60,6 +89,7 @@ import { t } from "@/i18n";
 import { useAgentsStore } from "@/store/agents";
 import { useUserStore } from "@/store/user";
 import { systemRoles } from "@/constants/system";
+import { useAgentToolLabels } from "@/composables/agents/useAgentToolLabels";
 
 const props = defineProps({
     open: {
@@ -72,7 +102,8 @@ const emit = defineEmits(["saved", "close"]);
 
 const agentsStore = useAgentsStore();
 const userStore = useUserStore();
-const { providerChoices } = storeToRefs(agentsStore);
+const { agentToolLabel } = useAgentToolLabels();
+const { providerChoices, toolChoices } = storeToRefs(agentsStore);
 
 const labelClass = "block text-sm font-medium leading-6 text-gray-900";
 const inputClass =
@@ -98,6 +129,14 @@ const modelOptions = computed(() => {
     return options;
 });
 
+const readTools = computed(() => {
+    return toolChoices.value.filter((tool) => !tool.changes_data);
+});
+
+const writeTools = computed(() => {
+    return toolChoices.value.filter((tool) => tool.changes_data);
+});
+
 const canSave = computed(() => {
     return form.value.name.trim() !== "" && form.value.modelChoice !== "";
 });
@@ -107,8 +146,33 @@ function emptyForm() {
         name: "",
         instructions: "",
         modelChoice: "",
+        toolStates: {},
         isSystem: false,
     };
+}
+
+function defaultToolStates() {
+    const states = {};
+
+    for (const tool of toolChoices.value) {
+        states[tool.name] = tool.on_by_default;
+    }
+
+    return states;
+}
+
+function toolOverrides() {
+    const overrides = {};
+
+    for (const tool of toolChoices.value) {
+        const enabled = form.value.toolStates[tool.name];
+
+        if (enabled !== tool.on_by_default) {
+            overrides[tool.name] = enabled;
+        }
+    }
+
+    return overrides;
 }
 
 function modelChoiceValue(providerId, modelName) {
@@ -123,7 +187,7 @@ async function save() {
         instructions: form.value.instructions.trim(),
         provider_id: providerId,
         model: modelName,
-        tool_overrides: {},
+        tool_overrides: toolOverrides(),
         is_system: form.value.isSystem,
     };
 
@@ -146,6 +210,9 @@ watch(
 
         form.value = emptyForm();
         await agentsStore.loadProviderChoices();
+        await agentsStore.loadToolChoices();
+
+        form.value.toolStates = defaultToolStates();
 
         if (modelOptions.value.length) {
             form.value.modelChoice = modelOptions.value[0].value;

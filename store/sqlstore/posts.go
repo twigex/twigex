@@ -670,3 +670,42 @@ func (p *postRepository) DeleteBatch(ctx context.Context, postIDs []string) erro
 
 	return tx.Commit()
 }
+
+// SearchForUser finds messages containing text, only in channels the user is
+// a member of. The membership join is the access check, so the caller never
+// sees a message from a channel it could not open.
+func (p *postRepository) SearchForUser(ctx context.Context, userID string, text string, limit int) ([]model.Post, error) {
+	pattern := "%" + escapeLike(text) + "%"
+
+	rows, err := p.Db.QueryContext(ctx,
+		`SELECT p.id, p.user_id, p.channel_id, p.reply_id, p.message, p.type, p.created_at, p.updated_at, p.deleted_at
+		 FROM posts p
+		 JOIN channel_members m ON m.channel_id = p.channel_id AND m.user_id = ?
+		 JOIN channels c ON c.id = p.channel_id AND c.deleted_at = 0
+		 WHERE p.deleted_at = 0 AND p.message LIKE ?
+		 ORDER BY p.created_at DESC
+		 LIMIT ?`,
+		userID,
+		pattern,
+		limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	posts := []model.Post{}
+
+	for rows.Next() {
+		post := model.Post{}
+
+		err := scanPost(rows, &post)
+		if err != nil {
+			return nil, err
+		}
+
+		posts = append(posts, post)
+	}
+
+	return posts, rows.Err()
+}

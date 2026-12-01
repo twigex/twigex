@@ -32,6 +32,7 @@ export const useAgentsStore = defineStore("agents", {
     state: () => ({
         agents: [],
         providerChoices: [],
+        toolChoices: [],
         threads: [],
         threadsLoaded: false,
         currentThread: null,
@@ -41,6 +42,8 @@ export const useAgentsStore = defineStore("agents", {
         liveText: "",
         liveTools: [],
         failureReason: "",
+        approvals: [],
+        decidingToolCallIds: [],
     }),
     getters: {
         isReplying: (state) => state.currentThread?.reply_status === agentReplyStatus.Writing,
@@ -65,6 +68,15 @@ export const useAgentsStore = defineStore("agents", {
                 showError("agents.errors.load");
             }
         },
+        async loadToolChoices() {
+            try {
+                const { data } = await agentService.getToolChoices();
+
+                this.toolChoices = data || [];
+            } catch {
+                showError("agents.errors.load");
+            }
+        },
         async loadThreads() {
             try {
                 const { data } = await agentService.getThreads();
@@ -85,10 +97,12 @@ export const useAgentsStore = defineStore("agents", {
                 this.currentThread = data.thread;
                 this.messages = data.messages || [];
                 this.hasOlderMessages = data.has_older;
+                this.approvals = data.approvals || [];
             } catch {
                 this.currentThread = null;
                 this.messages = [];
                 this.hasOlderMessages = false;
+                this.approvals = [];
                 showError("agents.errors.load");
             } finally {
                 this.loadingThread = false;
@@ -104,6 +118,7 @@ export const useAgentsStore = defineStore("agents", {
 
                 this.currentThread = data.thread;
                 this.messages = keepOlderMessages(this.messages, data.messages || []);
+                this.approvals = data.approvals || [];
                 this.liveText = "";
                 this.liveTools = [];
                 this.updateThreadInList(data.thread);
@@ -139,6 +154,7 @@ export const useAgentsStore = defineStore("agents", {
             this.currentThread = null;
             this.messages = [];
             this.hasOlderMessages = false;
+            this.approvals = [];
             this.resetLiveReply();
         },
         async startThread(agentId, text) {
@@ -170,8 +186,11 @@ export const useAgentsStore = defineStore("agents", {
             const previousStatus = this.currentThread.reply_status;
             const localMessage = this.localUserMessage(text);
 
+            const previousApprovals = this.approvals;
+
             this.resetLiveReply();
             this.messages.push(localMessage);
+            this.approvals = [];
             this.setReplyStatus(threadId, agentReplyStatus.Writing);
 
             try {
@@ -180,6 +199,7 @@ export const useAgentsStore = defineStore("agents", {
                 return true;
             } catch {
                 this.messages = this.messages.filter((message) => message.id !== localMessage.id);
+                this.approvals = previousApprovals;
                 this.setReplyStatus(threadId, previousStatus);
                 showError("agents.errors.send");
 
@@ -195,6 +215,42 @@ export const useAgentsStore = defineStore("agents", {
                 await agentService.stopReply(this.currentThread.id);
             } catch {
                 showError("agents.errors.stop");
+            }
+        },
+        async decideToolCall(toolCallId, approved) {
+            if (!this.currentThread || this.decidingToolCallIds.includes(toolCallId)) {
+                return;
+            }
+
+            const threadId = this.currentThread.id;
+            const otherApprovals = this.approvals.filter(
+                (item) => item.tool_call_id !== toolCallId,
+            );
+
+            this.decidingToolCallIds.push(toolCallId);
+
+            // The reply carries on as soon as the last one is decided, and its
+            // first events can arrive before this request returns.
+            if (!otherApprovals.length) {
+                this.resetLiveReply();
+                this.setReplyStatus(threadId, agentReplyStatus.Writing);
+            }
+
+            try {
+                if (approved) {
+                    await agentService.approveToolCall(threadId, toolCallId);
+                } else {
+                    await agentService.declineToolCall(threadId, toolCallId);
+                }
+
+                this.approvals = this.approvals.filter((item) => item.tool_call_id !== toolCallId);
+            } catch {
+                showError("agents.errors.decide");
+                this.reloadCurrentThread();
+            } finally {
+                this.decidingToolCallIds = this.decidingToolCallIds.filter(
+                    (id) => id !== toolCallId,
+                );
             }
         },
         async createAgent(input) {
@@ -216,6 +272,16 @@ export const useAgentsStore = defineStore("agents", {
             if (eventName === agentEvents.ReplyFinished) {
                 this.setReplyStatus(data.thread_id, agentReplyStatus.Ready);
                 if (isCurrentThread) this.reloadCurrentThread();
+
+                return;
+            }
+
+            if (eventName === agentEvents.ApprovalNeeded) {
+                this.setReplyStatus(data.thread_id, agentReplyStatus.NeedsApproval);
+                if (isCurrentThread) {
+                    this.approvals = data.approvals || [];
+                    this.reloadCurrentThread();
+                }
 
                 return;
             }

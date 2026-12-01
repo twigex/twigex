@@ -6,16 +6,21 @@ package agents
 import (
 	"context"
 	"errors"
+	"runtime/debug"
 	"slices"
 	"time"
 
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
 )
 
 var (
 	ErrStepLimit  = errors.New("the reply used too many steps")
 	ErrTokenLimit = errors.New("the reply used too many tokens")
+	ErrAnswerCut  = errors.New("the answer was longer than the model may write at once")
 )
+
+const cutToolCallText = "Your answer was cut off before this call was complete, so it was not run. Make the call again with shorter input."
 
 type Limits struct {
 	MaxSteps  int
@@ -31,11 +36,14 @@ type ReplyRequest struct {
 	History      []Message
 	Tools        []Tool
 	Limits       Limits
+
+	NeedsApproval func(toolName string) bool
 }
 
 type ReplyResult struct {
-	NewMessages []Message
-	TokenUsage  TokenUsage
+	NewMessages      []Message
+	TokenUsage       TokenUsage
+	WaitingToolCalls []ToolCall
 }
 
 type ReplyEventType string
@@ -44,6 +52,7 @@ const (
 	EventText          ReplyEventType = "text"
 	EventToolStarted   ReplyEventType = "tool_started"
 	EventToolFinished  ReplyEventType = "tool_finished"
+	EventToolWaiting   ReplyEventType = "tool_waiting"
 	EventReplyFinished ReplyEventType = "reply_finished"
 	EventReplyFailed   ReplyEventType = "reply_failed"
 )
@@ -60,6 +69,10 @@ type ReplyEvent struct {
 // When the model asks for tools, it runs them as request.User and asks
 // again, until the model answers or a limit is reached. The messages added
 // along the way are returned even when the reply fails, so they can be saved.
+//
+// A tool that needs approval is not run. The reply stops after the other
+// tools of that step and returns the waiting calls; once each has a result,
+// calling WriteReply again with the full history carries on.
 func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event ReplyEvent)) (ReplyResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, request.Limits.Timeout)
 	defer cancel()
@@ -81,6 +94,10 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 	}
 
 	for step := 0; step < request.Limits.MaxSteps; step++ {
+		if result.TokenUsage.Total() >= request.Limits.MaxTokens {
+			return failReply(result, ErrTokenLimit, onEvent)
+		}
+
 		providerRequest := ProviderRequest{
 			Model:        request.Model,
 			Instructions: request.Instructions,
@@ -96,22 +113,49 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 		result.TokenUsage.InputTokens += providerReply.TokenUsage.InputTokens
 		result.TokenUsage.OutputTokens += providerReply.TokenUsage.OutputTokens
 
-		agentMessage := Message{
-			Role:       RoleAgent,
-			Text:       providerReply.Text,
-			ToolCalls:  providerReply.ToolCalls,
-			TokenUsage: providerReply.TokenUsage,
+		hasToolCalls := len(providerReply.ToolCalls) > 0
+		answerCut := providerReply.FinishReason == FinishedTokenLimit
+
+		// Providers refuse a history that holds an empty agent message.
+		if providerReply.Text != "" || hasToolCalls {
+			agentMessage := Message{
+				Role:       RoleAgent,
+				Text:       providerReply.Text,
+				ToolCalls:  providerReply.ToolCalls,
+				TokenUsage: providerReply.TokenUsage,
+			}
+
+			messages = append(messages, agentMessage)
+			result.NewMessages = append(result.NewMessages, agentMessage)
 		}
 
-		messages = append(messages, agentMessage)
-		result.NewMessages = append(result.NewMessages, agentMessage)
+		if answerCut && !hasToolCalls {
+			return failReply(result, ErrAnswerCut, onEvent)
+		}
 
-		if len(providerReply.ToolCalls) == 0 {
+		if !hasToolCalls {
 			onEvent(ReplyEvent{Type: EventReplyFinished})
 			return result, nil
 		}
 
 		for _, toolCall := range providerReply.ToolCalls {
+			// The input of a call in a cut-off answer may be incomplete.
+			if answerCut {
+				cutResult := toolError(toolCall, cutToolCallText)
+
+				messages = append(messages, cutResult)
+				result.NewMessages = append(result.NewMessages, cutResult)
+
+				continue
+			}
+
+			if request.needsApproval(toolCall.ToolName) {
+				result.WaitingToolCalls = append(result.WaitingToolCalls, toolCall)
+				onEvent(ReplyEvent{Type: EventToolWaiting, ToolCall: &toolCall})
+
+				continue
+			}
+
 			onEvent(ReplyEvent{Type: EventToolStarted, ToolCall: &toolCall})
 
 			toolResult := runTool(ctx, request.User, toolsByName, toolCall)
@@ -122,12 +166,40 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 			result.NewMessages = append(result.NewMessages, toolResult)
 		}
 
-		if result.TokenUsage.Total() > request.Limits.MaxTokens {
-			return failReply(result, ErrTokenLimit, onEvent)
+		if len(result.WaitingToolCalls) > 0 {
+			return result, nil
 		}
 	}
 
+	if result.TokenUsage.Total() >= request.Limits.MaxTokens {
+		return failReply(result, ErrTokenLimit, onEvent)
+	}
+
 	return failReply(result, ErrStepLimit, onEvent)
+}
+
+func (r ReplyRequest) needsApproval(toolName string) bool {
+	if r.NeedsApproval == nil {
+		return false
+	}
+
+	return r.NeedsApproval(toolName)
+}
+
+// RunToolCall runs one call the model made, with the same input checks as
+// during a reply. It is used for a call the user has just approved.
+func RunToolCall(ctx context.Context, user model.User, tools []Tool, toolCall ToolCall) Message {
+	toolsByName := map[string]Tool{}
+
+	for _, tool := range tools {
+		toolsByName[tool.Definition().Name] = tool
+	}
+
+	return runTool(ctx, user, toolsByName, toolCall)
+}
+
+func ToolErrorResult(toolCall ToolCall, text string) Message {
+	return toolError(toolCall, text)
 }
 
 func failReply(result ReplyResult, err error, onEvent func(event ReplyEvent)) (ReplyResult, error) {
@@ -136,7 +208,17 @@ func failReply(result ReplyResult, err error, onEvent func(event ReplyEvent)) (R
 	return result, err
 }
 
-func runTool(ctx context.Context, user model.User, toolsByName map[string]Tool, toolCall ToolCall) Message {
+// A tool that panics fails its call instead of stopping the server.
+func runTool(ctx context.Context, user model.User, toolsByName map[string]Tool, toolCall ToolCall) (result Message) {
+	defer func() {
+		recovered := recover()
+		if recovered != nil {
+			tlog.Errorw("Agent tool panicked", "tool_name", toolCall.ToolName, "panic", recovered, "stack", string(debug.Stack()))
+
+			result = toolError(toolCall, "the tool failed unexpectedly")
+		}
+	}()
+
 	tool, found := toolsByName[toolCall.ToolName]
 	if !found {
 		return toolError(toolCall, "unknown tool: "+toolCall.ToolName)

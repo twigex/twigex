@@ -17,6 +17,9 @@ const agentService = {
     getProviderChoices() {
         return axios.get("/agents/models");
     },
+    getToolChoices() {
+        return axios.get("/agents/tools");
+    },
     getThreads() {
         return axios.get("/agents/threads");
     },
@@ -37,6 +40,16 @@ const agentService = {
     },
     stopReply(threadId) {
         return axios.post(`${threadPath(threadId)}/stop`);
+    },
+    approveToolCall(threadId, toolCallId) {
+        return axios.post(
+            `${threadPath(threadId)}/tool-calls/${encodeURIComponent(toolCallId)}/approve`,
+        );
+    },
+    declineToolCall(threadId, toolCallId) {
+        return axios.post(
+            `${threadPath(threadId)}/tool-calls/${encodeURIComponent(toolCallId)}/decline`,
+        );
     },
 };
 

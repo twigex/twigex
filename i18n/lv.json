@@ -148,6 +148,14 @@
     "translation": "Aģents vēl atbild. Pagaidiet vai apturiet atbildi."
   },
   {
+    "id": "agents.no_approval_waiting",
+    "translation": "Šī darbība jau ir apstiprināta vai noraidīta."
+  },
+  {
+    "id": "agents.approval_not_found",
+    "translation": "Šī darbība vairs negaida apstiprinājumu."
+  },
+  {
     "id": "agents.agent_unavailable",
     "translation": "Šis aģents vairs nav pieejams."
   },
