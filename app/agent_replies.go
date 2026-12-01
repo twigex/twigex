@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,20 @@ const (
 	agentSaveTimeoutSeconds = 30
 	agentCharactersPerToken = 4
 	agentHistoryTokenShare  = 4
+)
+
+// Used when neither the admin nor the provider says how many tokens a model
+// can read. Local servers often run with a small window.
+const (
+	agentCloudContextTokens = 128_000
+	agentLocalContextTokens = 32_000
+)
+
+const (
+	agentContextLookupTimeout = 5 * time.Second
+	agentCloudContextKeep     = time.Hour
+	agentLocalContextKeep     = 30 * time.Second
+	agentFailedContextKeep    = 5 * time.Minute
 )
 
 const agentHistoryTrimmedNote = "Older messages of this conversation were left out to save space. If the user refers to something you cannot see, say so and ask them to repeat it."
@@ -592,28 +607,40 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 	}
 
 	limits := agentReplyLimits(a.ConfigStore.Config.AgentSettings, job.agent.Limits)
+	tools := a.agentToolsFor(job.agent.ToolOverrides)
 
-	// Every step sends the history again, so it may use only a share of the
-	// tokens one reply is allowed.
-	historyTokens := int(limits.MaxTokens) / agentHistoryTokenShare
+	contextTokens := a.agentContextTokens(ctx, job.provider, job.agent.Model)
+	historyTokens := agentHistoryTokens(limits, contextTokens, job.agent.Instructions, tools)
 	historyCharacters := historyTokens * agentCharactersPerToken
 
-	history, trimmed := agents.TrimHistory(agentHistory(job.history), historyCharacters)
+	shortenedHistory := agents.ShortenOldToolResults(agentHistory(job.history))
+	history, trimmed := agents.TrimHistory(shortenedHistory, historyCharacters)
+
+	tlog.Infow("Agent reply history",
+		"thread_id", job.thread.ID,
+		"model", job.agent.Model,
+		"context_tokens", contextTokens,
+		"history_tokens_allowed", historyTokens,
+		"messages_sent", len(history),
+		"messages_saved", len(job.history),
+		"trimmed", trimmed,
+	)
 
 	instructions := job.agent.Instructions
 	if trimmed {
 		instructions = strings.TrimSpace(instructions + "\n\n" + agentHistoryTrimmedNote)
 	}
 
-	instructions = strings.TrimSpace(instructions + "\n\n" + agentCurrentTimeNote(job.user, time.Now()))
+	timeNote := agentCurrentTimeNote(job.user, time.Now())
 
 	request := agents.ReplyRequest{
+		ThreadID:     job.thread.ID,
 		User:         job.user,
 		Provider:     provider,
 		Model:        job.agent.Model,
 		Instructions: instructions,
-		History:      history,
-		Tools:        a.agentToolsFor(job.agent.ToolOverrides),
+		History:      withNoteOnLastUserMessage(history, timeNote),
+		Tools:        tools,
 		Limits:       agentLimitsLeft(limits, job.history),
 
 		NeedsApproval: a.agentToolChangesData,
@@ -725,6 +752,177 @@ func (a *App) agentReplyFailure(ctx context.Context, err error) (string, string)
 	}
 
 	return model.AgentReplyFailed, "error"
+}
+
+// agentHistoryTokens is how much of the conversation may be sent. The history
+// may fill half of what the model can read, after the tools and
+// instructions; the rest is left for the tool results and the answer of the
+// reply being written. Every step sends the history again, so it may also use
+// only a share of the tokens one reply is allowed.
+func agentHistoryTokens(limits agents.Limits, contextTokens int, instructions string, tools []agents.Tool) int {
+	fixedTokens := agents.EstimateToolTokens(tools) + len(instructions)/agentCharactersPerToken
+
+	historyTokens := contextTokens/2 - fixedTokens
+
+	replyShare := int(limits.MaxTokens) / agentHistoryTokenShare
+	if replyShare < historyTokens {
+		historyTokens = replyShare
+	}
+
+	if historyTokens < 0 {
+		return 0
+	}
+
+	return historyTokens
+}
+
+// agentContextTokens is how many tokens the model can read at once: the size
+// the admin set, else what the provider reports, else a default for its kind.
+func (a *App) agentContextTokens(ctx context.Context, provider model.AIProvider, modelName string) int {
+	// A size from the environment is not checked when it is read, so one out
+	// of range is not used here.
+	setTokens := provider.ModelContextTokens[modelName]
+	if setTokens >= agentContextTokensMin && setTokens <= agentContextTokensMax {
+		return setTokens
+	}
+
+	reported := a.reportedAgentContextTokens(ctx, provider, modelName)
+	if reported > 0 {
+		return reported
+	}
+
+	fallback := agentDefaultContextTokens(provider.Kind)
+
+	key := agentContextSizeKey(provider, modelName)
+	if a.agentContextSizes.firstWarning(key) {
+		tlog.Warnw("The provider does not report how many tokens this agent model can read, so a default is used. Set the provider's context size if it is wrong.",
+			"provider_id", provider.ID,
+			"model", modelName,
+			"default_tokens", fallback,
+		)
+	}
+
+	return fallback
+}
+
+func (a *App) reportedAgentContextTokens(ctx context.Context, provider model.AIProvider, modelName string) int {
+	if a.testAgentProvider != nil {
+		return a.testAgentContextTokens
+	}
+
+	key := agentContextSizeKey(provider, modelName)
+	now := time.Now()
+
+	cached, found := a.agentContextSizes.get(key, now)
+	if found {
+		return cached
+	}
+
+	lookupCtx, cancel := context.WithTimeout(ctx, agentContextLookupTimeout)
+	defer cancel()
+
+	tokens, err := agents.LookupContextTokens(lookupCtx, provider.Kind, provider.BaseURL, provider.APIKey, modelName)
+
+	keepFor := agentCloudContextKeep
+
+	if provider.Kind == agents.ProviderKindOpenAICompatible {
+		keepFor = agentLocalContextKeep
+	}
+
+	if err != nil {
+		tlog.Infow("Failed to look up the context size of an agent model", "provider_id", provider.ID, "model", modelName, "error", err)
+
+		tokens = 0
+		keepFor = agentFailedContextKeep
+	}
+
+	a.agentContextSizes.remember(key, tokens, now.Add(keepFor))
+
+	return tokens
+}
+
+func agentDefaultContextTokens(kind string) int {
+	if kind == agents.ProviderKindOpenAICompatible {
+		return agentLocalContextTokens
+	}
+
+	return agentCloudContextTokens
+}
+
+func agentContextSizeKey(provider model.AIProvider, modelName string) string {
+	return provider.ID + "|" + provider.Kind + "|" + provider.BaseURL + "|" + modelName
+}
+
+// agentContextSizes remembers what providers reported about their models'
+// context sizes, so a reply does not wait for the provider every time. A
+// local server can be restarted with another size, so its answer is kept
+// only briefly.
+type agentContextSizes struct {
+	mu     sync.Mutex
+	known  map[string]agentContextSize
+	warned map[string]bool
+}
+
+type agentContextSize struct {
+	tokens    int
+	expiresAt time.Time
+}
+
+func (s *agentContextSizes) get(key string, now time.Time) (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	size, found := s.known[key]
+	if !found || now.After(size.expiresAt) {
+		return 0, false
+	}
+
+	return size.tokens, true
+}
+
+func (s *agentContextSizes) remember(key string, tokens int, expiresAt time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.known == nil {
+		s.known = map[string]agentContextSize{}
+	}
+
+	s.known[key] = agentContextSize{tokens: tokens, expiresAt: expiresAt}
+}
+
+func (s *agentContextSizes) firstWarning(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.warned == nil {
+		s.warned = map[string]bool{}
+	}
+
+	if s.warned[key] {
+		return false
+	}
+
+	s.warned[key] = true
+
+	return true
+}
+
+// The current time goes on the newest user message, not in the instructions.
+// Providers cache a request from its start up to the first change, so a time
+// near the start would change the cached part on every new message. The note
+// is only sent, never saved.
+func withNoteOnLastUserMessage(history []agents.Message, note string) []agents.Message {
+	withNote := slices.Clone(history)
+
+	for index := len(withNote) - 1; index >= 0; index-- {
+		if withNote[index].Role == agents.RoleUser {
+			withNote[index].Text = withNote[index].Text + "\n\n" + note
+			break
+		}
+	}
+
+	return withNote
 }
 
 func agentHistory(stored []model.AgentMessage) []agents.Message {

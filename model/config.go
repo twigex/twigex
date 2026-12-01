@@ -538,6 +538,11 @@ type AIProvider struct {
 	BaseURL string   `json:"base_url"`
 	APIKey  string   `json:"-"`
 	Models  []string `json:"models"`
+
+	// ModelContextTokens is how many tokens a model can read at once, by
+	// model name, for the models whose reported size the admin corrected.
+	// A model not in it uses the size it reports.
+	ModelContextTokens map[string]int `json:"model_context_tokens"`
 }
 
 type FeatureFlags struct {

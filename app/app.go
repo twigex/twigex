@@ -47,6 +47,9 @@ type App struct {
 	agentReplies       agentReplyRegistry
 	testAgentProvider  agents.Provider
 	testAgentTools     []agentTool
+	agentContextSizes  agentContextSizes
+
+	testAgentContextTokens int
 }
 
 func (a *App) dbCtx(ctx context.Context) (context.Context, context.CancelFunc) {

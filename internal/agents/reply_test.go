@@ -6,6 +6,8 @@ package agents
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -503,5 +505,86 @@ func TestToolInputKeysMustMatchTheSchemaAtEveryLevel(t *testing.T) {
 				t.Errorf("want refused=%v, got %v", test.refused, err)
 			}
 		})
+	}
+}
+
+func TestWriteReplyAddsUpCachedTokens(t *testing.T) {
+	firstStep := echoCall(`{"text":"hi"}`)
+	firstStep.TokenUsage = TokenUsage{InputTokens: 1000, OutputTokens: 10, CacheWriteTokens: 900}
+
+	secondStep := answer("Done")
+	secondStep.TokenUsage = TokenUsage{InputTokens: 1100, OutputTokens: 20, CacheReadTokens: 1000}
+
+	provider := &TestProvider{Replies: []ProviderReply{firstStep, secondStep}}
+	request := testRequest(provider, &echoTool{})
+	request.ThreadID = "thread-1"
+
+	result, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	want := TokenUsage{InputTokens: 2100, OutputTokens: 30, CacheReadTokens: 1000, CacheWriteTokens: 900}
+	if result.TokenUsage != want {
+		t.Errorf("want token usage %+v, got %+v", want, result.TokenUsage)
+	}
+
+	for _, sent := range provider.Requests {
+		if sent.CacheKey != "thread-1" {
+			t.Errorf("want every step sent with the thread as cache key, got %q", sent.CacheKey)
+		}
+	}
+}
+
+func TestRequestSizeCountsToolResultsByTool(t *testing.T) {
+	request := ProviderRequest{
+		Instructions: strings.Repeat("i", 40),
+		Messages: []Message{
+			{Role: RoleUser, Text: strings.Repeat("u", 20)},
+			{Role: RoleAgent, ToolCalls: []ToolCall{{ID: "call-1", ToolName: "echo", InputJSON: "{}"}}},
+			{Role: RoleToolResult, ToolCallID: "call-1", Text: strings.Repeat("r", 400)},
+		},
+	}
+
+	size := estimateRequestSize(request)
+
+	if size.instructions != 10 {
+		t.Errorf("want 10 instruction tokens, got %d", size.instructions)
+	}
+
+	if size.messages != 6 {
+		t.Errorf("want 6 message tokens, got %d", size.messages)
+	}
+
+	if size.toolResults["echo"] != 100 {
+		t.Errorf("want 100 tokens of echo results, got %v", size.toolResults)
+	}
+}
+
+// Providers cache a request from its start up to the first change, so each
+// step must start with exactly what the step before sent.
+func TestEachStepStartsWithThePreviousRequestUnchanged(t *testing.T) {
+	provider := &TestProvider{Replies: []ProviderReply{echoCall(`{"text":"hi"}`), answer("Done")}}
+	request := testRequest(provider, &echoTool{})
+	request.Instructions = "Be brief."
+
+	_, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	first := provider.Requests[0]
+	second := provider.Requests[1]
+
+	if second.Instructions != first.Instructions {
+		t.Errorf("want the same instructions, got %q then %q", first.Instructions, second.Instructions)
+	}
+
+	if !reflect.DeepEqual(second.Tools, first.Tools) {
+		t.Errorf("want the same tools in the same order")
+	}
+
+	if !reflect.DeepEqual(second.Messages[:len(first.Messages)], first.Messages) {
+		t.Errorf("want the earlier messages resent unchanged, got %+v then %+v", first.Messages, second.Messages)
 	}
 }

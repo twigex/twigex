@@ -31,6 +31,7 @@ type ProviderRequest struct {
 	Instructions string
 	Messages     []Message
 	Tools        []ToolDefinition
+	CacheKey     string
 }
 
 type ProviderReply struct {
@@ -47,21 +48,21 @@ func NewProvider(kind string, baseURL string, apiKey string) (Provider, error) {
 			baseURL = openRouterBaseURL
 		}
 
-		return NewOpenAIProvider(baseURL, apiKey), nil
+		return NewOpenAIProvider(kind, baseURL, apiKey), nil
 
 	case ProviderKindOpenAI:
 		if baseURL == "" {
 			baseURL = openAIBaseURL
 		}
 
-		return NewOpenAIProvider(baseURL, apiKey), nil
+		return NewOpenAIProvider(kind, baseURL, apiKey), nil
 
 	case ProviderKindOpenAICompatible:
 		if baseURL == "" {
 			return nil, errors.New("an OpenAI-compatible provider needs a base URL")
 		}
 
-		return NewOpenAIProvider(baseURL, apiKey), nil
+		return NewOpenAIProvider(kind, baseURL, apiKey), nil
 
 	case ProviderKindAnthropic:
 		if baseURL == "" {

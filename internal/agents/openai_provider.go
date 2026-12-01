@@ -6,6 +6,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -14,19 +15,20 @@ import (
 // OpenAIProvider talks to any server with the OpenAI chat completions API:
 // OpenAI itself, OpenRouter, and local servers such as Ollama.
 type OpenAIProvider struct {
+	kind   string
 	client openai.Client
 }
 
 // NewOpenAIProvider always sets the base URL and key, even when empty, so the
 // SDK never falls back to OPENAI_API_KEY or OPENAI_BASE_URL from the server's
 // environment and sends that key to a provider the admin did not choose.
-func NewOpenAIProvider(baseURL string, apiKey string) *OpenAIProvider {
+func NewOpenAIProvider(kind string, baseURL string, apiKey string) *OpenAIProvider {
 	client := openai.NewClient(
 		option.WithBaseURL(baseURL),
 		option.WithAPIKey(apiKey),
 	)
 
-	return &OpenAIProvider{client: client}
+	return &OpenAIProvider{kind: kind, client: client}
 }
 
 func (p *OpenAIProvider) StreamReply(ctx context.Context, request ProviderRequest, onText func(text string)) (ProviderReply, error) {
@@ -39,14 +41,35 @@ func (p *OpenAIProvider) StreamReply(ctx context.Context, request ProviderReques
 		},
 	}
 
-	stream := p.client.Chat.Completions.NewStreaming(ctx, params)
+	// OpenAI and OpenRouter route requests with the same key to the same
+	// cache. Other OpenAI-compatible servers may refuse fields they do not know.
+	sendsCacheKey := p.kind == ProviderKindOpenAI || p.kind == ProviderKindOpenRouter
+	if sendsCacheKey && request.CacheKey != "" {
+		params.PromptCacheKey = openai.String(request.CacheKey)
+	}
+
+	requestOptions := []option.RequestOption{}
+
+	// OpenRouter caches most models by itself, but Claude models only with
+	// this field, which is not part of the OpenAI API.
+	if p.kind == ProviderKindOpenRouter && isOpenRouterClaudeModel(request.Model) {
+		cacheControl := map[string]string{"type": "ephemeral"}
+		requestOptions = append(requestOptions, option.WithJSONSet("cache_control", cacheControl))
+	}
+
+	stream := p.client.Chat.Completions.NewStreaming(ctx, params, requestOptions...)
 	defer stream.Close()
 
 	accumulator := openai.ChatCompletionAccumulator{}
 
+	// The accumulator does not add up cache writes, so they are counted here.
+	cacheWriteTokens := int64(0)
+
 	for stream.Next() {
 		chunk := stream.Current()
 		accumulator.AddChunk(chunk)
+
+		cacheWriteTokens += chunk.Usage.PromptTokensDetails.CacheWriteTokens
 
 		if len(chunk.Choices) == 0 {
 			continue
@@ -82,8 +105,10 @@ func (p *OpenAIProvider) StreamReply(ctx context.Context, request ProviderReques
 	}
 
 	usage := TokenUsage{
-		InputTokens:  accumulator.Usage.PromptTokens,
-		OutputTokens: accumulator.Usage.CompletionTokens,
+		InputTokens:      accumulator.Usage.PromptTokens,
+		OutputTokens:     accumulator.Usage.CompletionTokens,
+		CacheReadTokens:  accumulator.Usage.PromptTokensDetails.CachedTokens,
+		CacheWriteTokens: cacheWriteTokens,
 	}
 
 	if usage.Total() == 0 {
@@ -99,6 +124,12 @@ func (p *OpenAIProvider) StreamReply(ctx context.Context, request ProviderReques
 	}
 
 	return reply, nil
+}
+
+func isOpenRouterClaudeModel(model string) bool {
+	modelWithoutAlias := strings.TrimPrefix(model, "~")
+
+	return strings.HasPrefix(modelWithoutAlias, "anthropic/")
 }
 
 func openAIMessages(instructions string, messages []Message) []openai.ChatCompletionMessageParamUnion {

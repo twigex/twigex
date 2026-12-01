@@ -184,6 +184,15 @@ type AgentProviderSettings struct {
 	BaseURL string   `json:"base_url"`
 	APIKey  string   `json:"api_key"`
 	Models  []string `json:"models"`
+
+	ModelContextTokens map[string]int `json:"model_context_tokens"`
+}
+
+// AgentProviderModel is a model a provider offers, with how many tokens it
+// can read when the provider reports it.
+type AgentProviderModel struct {
+	Name          string `json:"name"`
+	ContextTokens int    `json:"context_tokens,omitempty"`
 }
 
 type AgentToolChoice struct {

@@ -29,6 +29,7 @@ type Limits struct {
 }
 
 type ReplyRequest struct {
+	ThreadID     string
 	User         model.User
 	Provider     Provider
 	Model        string
@@ -103,6 +104,7 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 			Instructions: request.Instructions,
 			Messages:     messages,
 			Tools:        toolDefinitions,
+			CacheKey:     request.ThreadID,
 		}
 
 		providerReply, err := request.Provider.StreamReply(ctx, providerRequest, onText)
@@ -110,8 +112,9 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 			return failReply(result, err, onEvent)
 		}
 
-		result.TokenUsage.InputTokens += providerReply.TokenUsage.InputTokens
-		result.TokenUsage.OutputTokens += providerReply.TokenUsage.OutputTokens
+		logReplyStep(request.ThreadID, step+1, providerRequest, providerReply.TokenUsage)
+
+		result.TokenUsage = result.TokenUsage.add(providerReply.TokenUsage)
 
 		hasToolCalls := len(providerReply.ToolCalls) > 0
 		answerCut := providerReply.FinishReason == FinishedTokenLimit
@@ -186,6 +189,26 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 	}
 
 	return failReply(result, ErrStepLimit, onEvent)
+}
+
+// logReplyStep shows where a step's tokens went: our own estimate of each
+// part of the request, next to what the provider counted and cached.
+func logReplyStep(threadID string, step int, request ProviderRequest, usage TokenUsage) {
+	size := estimateRequestSize(request)
+
+	tlog.Infow("Agent reply step",
+		"thread_id", threadID,
+		"step", step,
+		"model", request.Model,
+		"estimated_tools", size.tools,
+		"estimated_instructions", size.instructions,
+		"estimated_messages", size.messages,
+		"estimated_tool_results", size.toolResults,
+		"input_tokens", usage.InputTokens,
+		"cache_read_tokens", usage.CacheReadTokens,
+		"cache_write_tokens", usage.CacheWriteTokens,
+		"output_tokens", usage.OutputTokens,
+	)
 }
 
 func (r ReplyRequest) needsApproval(toolName string) bool {

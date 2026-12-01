@@ -70,7 +70,7 @@ data: [DONE]
 func TestOpenAIProviderReadsTextAndToolCalls(t *testing.T) {
 	recorded := &recordedRequest{}
 	server := streamingServer(t, openAIStream, recorded)
-	provider := NewOpenAIProvider(server.URL, "test-key")
+	provider := NewOpenAIProvider(ProviderKindOpenAICompatible, server.URL, "test-key")
 	texts := []string{}
 
 	request := ProviderRequest{
@@ -119,7 +119,7 @@ func TestOpenAIProviderEstimatesTokensTheServerDoesNotReport(t *testing.T) {
 	withoutUsage := strings.Replace(openAIStream, `,"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}`, "", 1)
 
 	server := streamingServer(t, withoutUsage, &recordedRequest{})
-	provider := NewOpenAIProvider(server.URL, "test-key")
+	provider := NewOpenAIProvider(ProviderKindOpenAICompatible, server.URL, "test-key")
 
 	request := ProviderRequest{
 		Model:        "test-model",
@@ -296,5 +296,115 @@ func TestNewProviderKinds(t *testing.T) {
 				t.Fatalf("want error %v, got %v", tc.wantErr, err)
 			}
 		})
+	}
+}
+
+func TestAnthropicProviderAsksForCachingAndCountsCachedTokens(t *testing.T) {
+	cachedUsage := `"usage":{"input_tokens":10,"cache_read_input_tokens":900,"cache_creation_input_tokens":90,"output_tokens":1}`
+	stream := strings.Replace(anthropicStream, `"usage":{"input_tokens":10,"output_tokens":1}`, cachedUsage, 1)
+
+	recorded := &recordedRequest{}
+	server := streamingServer(t, stream, recorded)
+	provider := NewAnthropicProvider(server.URL+"/", "test-key")
+
+	request := ProviderRequest{
+		Model:    "test-model",
+		Messages: []Message{{Role: RoleUser, Text: "Hello"}},
+	}
+
+	reply, err := provider.StreamReply(context.Background(), request, func(string) {})
+	if err != nil {
+		t.Fatalf("StreamReply: %v", err)
+	}
+
+	cacheControl, _ := recorded.body["cache_control"].(map[string]any)
+	if cacheControl["type"] != "ephemeral" {
+		t.Errorf("want caching asked for, got cache_control %v", recorded.body["cache_control"])
+	}
+
+	want := TokenUsage{InputTokens: 1000, OutputTokens: 5, CacheReadTokens: 900, CacheWriteTokens: 90}
+	if reply.TokenUsage != want {
+		t.Errorf("want token usage %+v, got %+v", want, reply.TokenUsage)
+	}
+}
+
+func openAICacheRequest(t *testing.T, kind string, model string) (recordedRequest, ProviderReply) {
+	t.Helper()
+
+	cachedUsage := `"usage":{"prompt_tokens":1000,"completion_tokens":5,"total_tokens":1005,"prompt_tokens_details":{"cached_tokens":900,"cache_write_tokens":90}}`
+	stream := strings.Replace(openAIStream, `"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}`, cachedUsage, 1)
+
+	recorded := recordedRequest{}
+	server := streamingServer(t, stream, &recorded)
+	provider := NewOpenAIProvider(kind, server.URL, "test-key")
+
+	request := ProviderRequest{
+		Model:    model,
+		Messages: []Message{{Role: RoleUser, Text: "Hello"}},
+		CacheKey: "thread-1",
+	}
+
+	reply, err := provider.StreamReply(context.Background(), request, func(string) {})
+	if err != nil {
+		t.Fatalf("StreamReply: %v", err)
+	}
+
+	return recorded, reply
+}
+
+func TestOpenRouterAsksClaudeModelsToCache(t *testing.T) {
+	for _, model := range []string{"anthropic/claude-sonnet-4.5", "~anthropic/claude-sonnet-latest"} {
+		recorded, _ := openAICacheRequest(t, ProviderKindOpenRouter, model)
+
+		cacheControl, _ := recorded.body["cache_control"].(map[string]any)
+		if cacheControl["type"] != "ephemeral" {
+			t.Errorf("%s: want caching asked for, got cache_control %v", model, recorded.body["cache_control"])
+		}
+
+		if recorded.body["prompt_cache_key"] != "thread-1" {
+			t.Errorf("%s: want the thread as cache key, got %v", model, recorded.body["prompt_cache_key"])
+		}
+	}
+}
+
+func TestOpenRouterLeavesOtherModelsToCacheByThemselves(t *testing.T) {
+	recorded, _ := openAICacheRequest(t, ProviderKindOpenRouter, "openai/gpt-5")
+
+	_, sent := recorded.body["cache_control"]
+	if sent {
+		t.Errorf("want no cache_control for a model that is not Claude, got %v", recorded.body["cache_control"])
+	}
+}
+
+func TestOpenAISendsTheCacheKey(t *testing.T) {
+	recorded, _ := openAICacheRequest(t, ProviderKindOpenAI, "gpt-5")
+
+	if recorded.body["prompt_cache_key"] != "thread-1" {
+		t.Errorf("want the thread as cache key, got %v", recorded.body["prompt_cache_key"])
+	}
+
+	_, sent := recorded.body["cache_control"]
+	if sent {
+		t.Error("want no cache_control sent to OpenAI")
+	}
+}
+
+func TestOpenAICompatibleServersGetNoCacheFields(t *testing.T) {
+	recorded, _ := openAICacheRequest(t, ProviderKindOpenAICompatible, "anthropic/claude-sonnet-4.5")
+
+	for _, field := range []string{"prompt_cache_key", "cache_control"} {
+		_, sent := recorded.body[field]
+		if sent {
+			t.Errorf("want no %s sent to an unknown server, got %v", field, recorded.body[field])
+		}
+	}
+}
+
+func TestOpenAIProviderReadsCachedTokens(t *testing.T) {
+	_, reply := openAICacheRequest(t, ProviderKindOpenRouter, "anthropic/claude-sonnet-4.5")
+
+	want := TokenUsage{InputTokens: 1000, OutputTokens: 5, CacheReadTokens: 900, CacheWriteTokens: 90}
+	if reply.TokenUsage != want {
+		t.Errorf("want token usage %+v, got %+v", want, reply.TokenUsage)
 	}
 }

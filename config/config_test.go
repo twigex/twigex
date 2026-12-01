@@ -51,6 +51,7 @@ var agentEnvVariables = []string{
 	"TWIGEX_AGENTS_PROVIDER_BASE_URL",
 	"TWIGEX_AGENTS_PROVIDER_API_KEY",
 	"TWIGEX_AGENTS_PROVIDER_MODELS",
+	"TWIGEX_AGENTS_PROVIDER_CONTEXT_TOKENS",
 	"TWIGEX_AGENTS_MAX_STEPS_PER_REPLY",
 	"TWIGEX_AGENTS_MAX_TOKENS_PER_REPLY",
 	"TWIGEX_AGENTS_REPLY_TIMEOUT_SECONDS",
@@ -97,5 +98,25 @@ func TestEachAgentEnvVariableLocksOnlyItsOwnPart(t *testing.T) {
 				t.Errorf("want %+v, got %+v", test.want, got)
 			}
 		})
+	}
+}
+
+func TestModelContextSizesAreReadPerModel(t *testing.T) {
+	sizes := modelContextTokens(" llama3.3=32768, qwen3:8b = 16384 ,anthropic/claude-sonnet-4.5=1000000,broken,bad=many,=4096,zero=0,")
+
+	want := map[string]int{"llama3.3": 32768, "qwen3:8b": 16384, "anthropic/claude-sonnet-4.5": 1000000}
+
+	if len(sizes) != len(want) {
+		t.Fatalf("want %v, got %v", want, sizes)
+	}
+
+	for modelName, tokens := range want {
+		if sizes[modelName] != tokens {
+			t.Errorf("%s: want %d, got %d", modelName, tokens, sizes[modelName])
+		}
+	}
+
+	if len(modelContextTokens("")) != 0 {
+		t.Error("want no sizes when none are set")
 	}
 }
