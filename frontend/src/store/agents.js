@@ -159,7 +159,7 @@ export const useAgentsStore = defineStore("agents", {
             try {
                 const { data } = await agentService.getThreadMessages(threadId);
 
-                if (this.currentThread?.id !== threadId) {
+                if (!this.isShowing(threadId)) {
                     return false;
                 }
 
@@ -187,7 +187,7 @@ export const useAgentsStore = defineStore("agents", {
         // The live reply stays on screen until the saved messages replace it
         // in one go, so the answer does not vanish while they load.
         async endLiveReply(threadId, status, approvals = []) {
-            if (this.currentThread?.id !== threadId) {
+            if (!this.isShowing(threadId)) {
                 this.setReplyStatus(threadId, status);
 
                 return;
@@ -195,8 +195,13 @@ export const useAgentsStore = defineStore("agents", {
 
             const reloaded = await this.reloadCurrentThread();
 
-            if (!reloaded) {
-                this.setReplyStatus(threadId, status);
+            if (reloaded) {
+                return;
+            }
+
+            this.setReplyStatus(threadId, status);
+
+            if (this.isShowing(threadId)) {
                 this.approvals = approvals;
             }
         },
@@ -207,20 +212,25 @@ export const useAgentsStore = defineStore("agents", {
                 return null;
             }
 
-            try {
-                const { data } = await agentService.getThreadMessages(
-                    this.currentThread.id,
-                    oldest.position,
-                );
+            const threadId = this.currentThread.id;
 
-                return data;
+            try {
+                const { data } = await agentService.getThreadMessages(threadId, oldest.position);
+
+                return { ...data, threadId };
             } catch {
                 showError("agents.errors.load");
 
                 return null;
             }
         },
+        // A page asked for before another thread was opened belongs to that
+        // first thread, so it is left out.
         prependOlderMessages(page) {
+            if (!this.isShowing(page.threadId)) {
+                return;
+            }
+
             this.messages = [...page.messages, ...this.messages];
             this.hasOlderMessages = page.has_older;
         },
@@ -299,8 +309,13 @@ export const useAgentsStore = defineStore("agents", {
 
                 return true;
             } catch {
-                this.messages = this.messages.filter((message) => message.id !== localMessage.id);
-                this.approvals = previousApprovals;
+                if (this.isShowing(threadId)) {
+                    this.messages = this.messages.filter(
+                        (message) => message.id !== localMessage.id,
+                    );
+                    this.approvals = previousApprovals;
+                }
+
                 this.setReplyStatus(threadId, previousStatus);
                 showError("agents.errors.send");
 
@@ -339,7 +354,11 @@ export const useAgentsStore = defineStore("agents", {
                     await agentService.declineToolCall(threadId, toolCallId);
                 }
 
-                this.approvals = this.approvals.filter((item) => item.tool_call_id !== toolCallId);
+                if (this.isShowing(threadId)) {
+                    this.approvals = this.approvals.filter(
+                        (item) => item.tool_call_id !== toolCallId,
+                    );
+                }
 
                 return true;
             } catch {
@@ -362,7 +381,7 @@ export const useAgentsStore = defineStore("agents", {
                 await this.waitForReplyToPause(threadId);
 
                 const stillWaiting =
-                    this.currentThread?.id === threadId &&
+                    this.isShowing(threadId) &&
                     this.approvals.some((item) => item.tool_call_id === toolCallId);
 
                 if (!stillWaiting) {
@@ -377,7 +396,7 @@ export const useAgentsStore = defineStore("agents", {
             }
         },
         waitForReplyToPause(threadId) {
-            const paused = () => this.currentThread?.id !== threadId || !this.isReplying;
+            const paused = () => !this.isShowing(threadId) || !this.isReplying;
 
             if (paused()) {
                 return Promise.resolve();
@@ -531,7 +550,7 @@ export const useAgentsStore = defineStore("agents", {
             return true;
         },
         handleReplyEvent(eventName, data) {
-            const isCurrentThread = this.currentThread?.id === data.thread_id;
+            const isCurrentThread = this.isShowing(data.thread_id);
 
             if (eventName === agentEvents.ReplyFinished) {
                 this.endLiveReply(data.thread_id, agentReplyStatus.Ready);
@@ -588,6 +607,12 @@ export const useAgentsStore = defineStore("agents", {
                     tool.isError = data.is_error;
                 }
             }
+        },
+        // isShowing says whether the thread is the one on screen and the one
+        // last asked for. While another thread loads, the old one is still on
+        // screen, and nothing that arrives for it may be added any more.
+        isShowing(threadId) {
+            return this.currentThread?.id === threadId && this.openingThreadId === threadId;
         },
         setReplyStatus(threadId, status) {
             if (this.currentThread?.id === threadId) {
