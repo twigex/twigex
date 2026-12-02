@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/twigex/twigex/collimato"
 	"github.com/twigex/twigex/model"
 )
 
@@ -126,7 +127,7 @@ func agentDataQuery(values agentQueryInput, limit int) (model.DataQuery, error) 
 
 		timeDimension := model.QueryTimeDimension{
 			Dimension:   timeField,
-			DateRange:   model.QueryDateRange{StringValue: strings.TrimSpace(values.DateRange)},
+			DateRange:   agentDateRange(values.DateRange),
 			Granularity: granularity,
 		}
 
@@ -144,6 +145,29 @@ func agentDataQuery(values agentQueryInput, limit int) (model.DataQuery, error) 
 	}
 
 	return query, nil
+}
+
+// agentDateRange reads a range the way the engine takes it: a name such as
+// "this year", or a start and an end date, which the agent writes as
+// "from 2025-01-01 to 2025-03-31".
+func agentDateRange(text string) model.QueryDateRange {
+	trimmed := strings.TrimSpace(text)
+
+	startsWithFrom := strings.HasPrefix(strings.ToLower(trimmed), "from ")
+	if !startsWithFrom {
+		return model.QueryDateRange{StringValue: trimmed}
+	}
+
+	afterFrom := trimmed[len("from "):]
+
+	start, end, hasEnd := strings.Cut(afterFrom, " to ")
+	if !hasEnd {
+		return model.QueryDateRange{StringValue: trimmed}
+	}
+
+	dates := []string{strings.TrimSpace(start), strings.TrimSpace(end)}
+
+	return model.QueryDateRange{ArrayValue: dates, IsArray: true}
 }
 
 func trimmedValues(values []string) []string {
@@ -189,7 +213,7 @@ func agentChartQueryProblem(chartType string, query model.DataQuery) error {
 // When the engine refuses a query, its reason and the field concerned go back
 // to the model, which can then fix a misspelled field; the chart editor shows
 // people the same reason.
-func (a *App) runAgentQuery(ctx context.Context, user model.User, workspaceID string, query model.DataQuery) ([]map[string]any, error) {
+func (a *App) runAgentQuery(ctx context.Context, user model.User, workspaceID string, query model.DataQuery) (*collimato.Answer, error) {
 	answer, appErr := a.queryData(ctx, user, workspaceID, query)
 	if appErr != nil {
 		return nil, agentQueryError(appErr)
@@ -204,7 +228,7 @@ func (a *App) runAgentQuery(ctx context.Context, user model.User, workspaceID st
 		}
 	}
 
-	return answer.Rows, nil
+	return answer, nil
 }
 
 // shortenQueryCell keeps a result small enough for the model's context: up to

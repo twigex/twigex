@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -19,6 +20,19 @@ type agentDataset struct {
 	TimeFields []string `json:"time_fields"`
 	Measures   []string `json:"measures"`
 }
+
+// agentDatasetName is a dataset listed without its fields, for a workspace
+// whose fields would not fit at once.
+type agentDatasetName struct {
+	Name       string `json:"name"`
+	Title      string `json:"title,omitempty"`
+	Fields     int    `json:"fields"`
+	TimeFields int    `json:"time_fields"`
+	Measures   int    `json:"measures"`
+}
+
+const agentDatasetNamesAbout = "%d datasets, too many fields to list at once, so only their names and how many fields each has are listed. " +
+	"Call list_datasets again with dataset set to a name to see that dataset's fields."
 
 func (a *App) agentCollimatoTools() []agentTool {
 	return []agentTool{
@@ -112,13 +126,15 @@ func (a *App) listDashboardsTool() agentFuncTool {
 func (a *App) listDatasetsTool() agentFuncTool {
 	type input struct {
 		WorkspaceID string `json:"workspace_id"`
+		Dataset     string `json:"dataset"`
 	}
 
 	return newAgentTool(
 		"list_datasets",
-		"Lists the datasets in a Collimato workspace with the fields, time fields and measures the user is allowed to see.",
+		"Lists the datasets in a Collimato workspace with the fields, time fields and measures the user is allowed to see. When they are too many to list at once, it lists their names; then ask for one dataset by name.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
+			"dataset":      textField("Optional. Part of a dataset's name or title, to list only those datasets with their fields."),
 		}, "workspace_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
@@ -138,9 +154,17 @@ func (a *App) listDatasetsTool() agentFuncTool {
 				return "", agentToolError(appErr)
 			}
 
+			search := strings.ToLower(strings.TrimSpace(values.Dataset))
 			datasets := []agentDataset{}
 
 			for _, datasetFields := range fieldList.Datasets {
+				nameMatches := strings.Contains(strings.ToLower(datasetFields.Name), search)
+				titleMatches := strings.Contains(strings.ToLower(datasetFields.Title), search)
+
+				if search != "" && !nameMatches && !titleMatches {
+					continue
+				}
+
 				dataset := agentDataset{
 					Name:       datasetFields.Name,
 					Title:      datasetFields.Title,
@@ -166,7 +190,36 @@ func (a *App) listDatasetsTool() agentFuncTool {
 				datasets = append(datasets, dataset)
 			}
 
-			return toolOutput(datasets)
+			fullOutput, err := toolOutput(datasets)
+			if err != nil {
+				return "", err
+			}
+
+			// Asking for some datasets by name always lists their fields.
+			if search != "" || len(fullOutput) <= agentResultMaxBytes {
+				return fullOutput, nil
+			}
+
+			names := []agentDatasetName{}
+
+			for _, dataset := range datasets {
+				name := agentDatasetName{
+					Name:       dataset.Name,
+					Title:      dataset.Title,
+					Fields:     len(dataset.Fields),
+					TimeFields: len(dataset.TimeFields),
+					Measures:   len(dataset.Measures),
+				}
+
+				names = append(names, name)
+			}
+
+			result := map[string]any{
+				"about":    fmt.Sprintf(agentDatasetNamesAbout, len(names)),
+				"datasets": names,
+			}
+
+			return toolOutput(result)
 		},
 	)
 }
@@ -174,15 +227,17 @@ func (a *App) listDatasetsTool() agentFuncTool {
 func (a *App) queryDatasetTool() agentFuncTool {
 	type input struct {
 		agentQueryInput
-		Limit int `json:"limit"`
+		Limit    int  `json:"limit"`
+		RowsOnly bool `json:"rows_only"`
 	}
 
 	schema := agentQuerySchemaFields()
 	schema["limit"] = map[string]any{"type": "integer", "description": "Optional. The most rows to return, up to 200. Defaults to 100."}
+	schema["rows_only"] = map[string]any{"type": "boolean", "description": "Optional. True to get every row even when there are many, for example when the user asks for a full list."}
 
 	return newAgentTool(
 		"query_dataset",
-		"Runs a query on Collimato datasets and returns the result rows, to answer questions with real numbers. Measures are totals such as counts and sums; fields group them.",
+		"Runs a query on Collimato datasets, to answer questions with real numbers. Measures are totals such as counts and sums; fields group them. A small result comes back as rows; a large one as an exact summary: totals, lowest and highest rows, top, bottom and first rows.",
 		objectSchema(schema, "workspace_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
@@ -211,18 +266,46 @@ func (a *App) queryDatasetTool() agentFuncTool {
 				return "", err
 			}
 
-			rows, err := a.runAgentQuery(ctx, user, workspaceID, query)
+			answer, err := a.runAgentQuery(ctx, user, workspaceID, query)
 			if err != nil {
 				return "", err
 			}
 
+			rowCount := len(answer.Rows)
+			maybeMore := rowCount >= limit
+
+			// Without the columns' kinds there is nothing to summarize by.
+			canSummarize := len(answer.Columns) > 0
+
 			result := map[string]any{
-				"rows":       rows,
-				"row_count":  len(rows),
-				"maybe_more": len(rows) >= limit,
+				"rows":       answer.Rows,
+				"row_count":  rowCount,
+				"maybe_more": maybeMore,
 			}
 
-			return toolOutput(result)
+			rowsOutput, err := toolOutput(result)
+			if err != nil {
+				return "", err
+			}
+
+			if !canSummarize || !needsAgentSummary(len(rowsOutput), values.RowsOnly) {
+				return rowsOutput, nil
+			}
+
+			summary := a.summarizeAgentQuery(ctx, user, workspaceID, query, answer, maybeMore)
+
+			summaryOutput, err := toolOutput(summary)
+			if err != nil {
+				return "", err
+			}
+
+			// A few narrow rows can take less space than their summary, and
+			// rows are always exact.
+			if len(summaryOutput) >= len(rowsOutput) {
+				return rowsOutput, nil
+			}
+
+			return summaryOutput, nil
 		},
 	)
 }
