@@ -8,3 +8,15 @@
 # call look like a possible path.
 # Revisit if the backend ever becomes a WebRTC peer.
 GO-2026-4479
+
+# No fixed release as of December 2026: the fix (crypto/rand for the mask key)
+# is only an untagged commit on gorilla's main branch, among other unreleased
+# changes.
+# Unreachable here: only a WebSocket client masks its frames, and gorilla makes
+# a mask key only when it is the client. This process is only ever the server
+# (websocket.Upgrader in api/notifications.go) and never dials out. It is
+# reported only because the server's read and write functions share code with
+# the client's.
+# Revisit when gorilla tags a fixed release, or if the backend ever opens a
+# WebSocket connection to another server.
+GO-2026-6278
