@@ -92,6 +92,8 @@ func (a *App) GetAgentSettings(user model.User) (*model.AgentAdminSettings, *mod
 			BaseURL: provider.BaseURL,
 			APIKey:  maskedKey,
 			Models:  provider.Models,
+
+			ModelContextTokens: provider.ModelContextTokens,
 		}
 
 		providers = append(providers, providerSettings)
@@ -300,13 +302,18 @@ func (a *App) agentAllowedUsers(userIDs []string) ([]model.User, *model.AppError
 
 const agentModelListTimeout = 20 * time.Second
 
+const (
+	agentContextTokensMin = 2048
+	agentContextTokensMax = 10_000_000
+)
+
 // The lengths of the agents table columns that hold them.
 const (
 	agentProviderIDMaxLength = 64
 	agentModelNameMaxLength  = 255
 )
 
-func (a *App) ListAgentProviderModels(ctx context.Context, user model.User, input model.AgentProviderSettings) ([]string, *model.AppError) {
+func (a *App) ListAgentProviderModels(ctx context.Context, user model.User, input model.AgentProviderSettings) ([]model.AgentProviderModel, *model.AppError) {
 	if user.Role != model.SystemAdminRoleId {
 		return nil, model.NewAppError("session.not_authorized", http.StatusForbidden)
 	}
@@ -341,10 +348,21 @@ func (a *App) ListAgentProviderModels(ctx context.Context, user model.User, inpu
 	ctx, cancel := context.WithTimeout(ctx, agentModelListTimeout)
 	defer cancel()
 
-	models, err := agents.ListModels(ctx, kind, baseURL, apiKey)
+	listed, err := agents.ListModels(ctx, kind, baseURL, apiKey)
 	if err != nil {
 		tlog.Infow("Failed to list agent provider models", "kind", kind, "error", err)
 		return nil, model.NewAppError("agents.models_failed", http.StatusBadGateway)
+	}
+
+	models := []model.AgentProviderModel{}
+
+	for _, listedModel := range listed {
+		providerModel := model.AgentProviderModel{
+			Name:          listedModel.Name,
+			ContextTokens: listedModel.ContextTokens,
+		}
+
+		models = append(models, providerModel)
 	}
 
 	return models, nil
@@ -430,11 +448,13 @@ func (a *App) CheckAgentProviders() {
 			Kind:    provider.Kind,
 			BaseURL: provider.BaseURL,
 			Models:  provider.Models,
+
+			ModelContextTokens: provider.ModelContextTokens,
 		}
 
 		_, appErr := cleanAgentProvider(input)
 		if appErr != nil {
-			tlog.Errorw("Agent provider cannot be used: check its kind, base URL and models", "provider_id", provider.ID, "kind", provider.Kind)
+			tlog.Errorw("Agent provider settings are not valid: check its kind, base URL, models and context sizes", "provider_id", provider.ID, "kind", provider.Kind)
 		}
 	}
 }
@@ -449,6 +469,8 @@ func cleanAgentProvider(input model.AgentProviderSettings) (model.AIProvider, *m
 		BaseURL: strings.TrimSpace(input.BaseURL),
 		APIKey:  strings.TrimSpace(input.APIKey),
 		Models:  []string{},
+
+		ModelContextTokens: map[string]int{},
 	}
 
 	if provider.ID == "" {
@@ -485,6 +507,22 @@ func cleanAgentProvider(input model.AgentProviderSettings) (model.AIProvider, *m
 
 	if len(provider.Models) == 0 {
 		return model.AIProvider{}, invalid
+	}
+
+	// A size is kept only for a model the provider lists, so removing a
+	// model also removes its size.
+	for modelName, tokens := range input.ModelContextTokens {
+		modelName = strings.TrimSpace(modelName)
+
+		if tokens == 0 || !slices.Contains(provider.Models, modelName) {
+			continue
+		}
+
+		if tokens < agentContextTokensMin || tokens > agentContextTokensMax {
+			return model.AIProvider{}, invalid
+		}
+
+		provider.ModelContextTokens[modelName] = tokens
 	}
 
 	return provider, nil
@@ -525,6 +563,8 @@ func encryptAgentProviders(encryptKey string, providers []model.AIProvider) (str
 			BaseURL: provider.BaseURL,
 			APIKey:  encryptedKey,
 			Models:  provider.Models,
+
+			ModelContextTokens: provider.ModelContextTokens,
 		}
 
 		stored = append(stored, storedProvider)
@@ -567,6 +607,8 @@ func decryptAgentProviders(encryptKey string, value string) ([]model.AIProvider,
 			BaseURL: storedProvider.BaseURL,
 			APIKey:  apiKey,
 			Models:  storedProvider.Models,
+
+			ModelContextTokens: storedProvider.ModelContextTokens,
 		}
 
 		providers = append(providers, provider)

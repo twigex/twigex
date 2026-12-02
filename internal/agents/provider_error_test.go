@@ -45,7 +45,7 @@ func helloRequest() ProviderRequest {
 
 func TestOpenAIProviderNamesAWrongKey(t *testing.T) {
 	server := errorServer(t, http.StatusUnauthorized, `{"error":{"message":"Incorrect API key","type":"invalid_request_error","code":"invalid_api_key"}}`)
-	provider := NewOpenAIProvider(server.URL, "wrong-key")
+	provider := NewOpenAIProvider(ProviderKindOpenAICompatible, server.URL, "wrong-key")
 
 	_, err := provider.StreamReply(context.Background(), helloRequest(), func(string) {})
 
@@ -57,7 +57,7 @@ func TestOpenAIProviderNamesAWrongKey(t *testing.T) {
 
 func TestOpenAIProviderNamesATooLongConversation(t *testing.T) {
 	server := errorServer(t, http.StatusBadRequest, `{"error":{"message":"maximum context length","type":"invalid_request_error","code":"context_length_exceeded"}}`)
-	provider := NewOpenAIProvider(server.URL, "test-key")
+	provider := NewOpenAIProvider(ProviderKindOpenAICompatible, server.URL, "test-key")
 
 	_, err := provider.StreamReply(context.Background(), helloRequest(), func(string) {})
 
@@ -95,7 +95,7 @@ func TestProviderUnreachableIsUnavailable(t *testing.T) {
 	server := errorServer(t, http.StatusOK, "")
 	server.Close()
 
-	provider := NewOpenAIProvider(server.URL, "test-key")
+	provider := NewOpenAIProvider(ProviderKindOpenAICompatible, server.URL, "test-key")
 
 	_, err := provider.StreamReply(context.Background(), helloRequest(), func(string) {})
 
@@ -107,7 +107,7 @@ func TestProviderUnreachableIsUnavailable(t *testing.T) {
 
 func TestStoppedReplyIsNotAProviderProblem(t *testing.T) {
 	server := errorServer(t, http.StatusOK, "")
-	provider := NewOpenAIProvider(server.URL, "test-key")
+	provider := NewOpenAIProvider(ProviderKindOpenAICompatible, server.URL, "test-key")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

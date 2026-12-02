@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -172,6 +173,8 @@ func TestUpdateAgentSettingsRejectsBadInput(t *testing.T) {
 		{"address that is not a web address", func(s *model.AgentAdminSettings) { s.Providers[0].BaseURL = "file:///etc/passwd" }},
 		{"too many steps", func(s *model.AgentAdminSettings) { s.MaxStepsPerReply = 500 }},
 		{"timeout too short", func(s *model.AgentAdminSettings) { s.ReplyTimeoutSeconds = 1 }},
+		{"context size too small", func(s *model.AgentAdminSettings) { s.Providers[0].ModelContextTokens = map[string]int{"model-a": 100} }},
+		{"context size below zero", func(s *model.AgentAdminSettings) { s.Providers[0].ModelContextTokens = map[string]int{"model-b": -1} }},
 	}
 
 	for _, tc := range cases {
@@ -193,6 +196,7 @@ func TestAgentSettingsSurviveARestart(t *testing.T) {
 	a := newAgentSettingsTestApp(settingsStore)
 	settings := validAgentAdminSettings()
 	settings.Providers[0].APIKey = "new-secret"
+	settings.Providers[0].ModelContextTokens = map[string]int{"model-a": 32768, "model-b": 0, "removed-model": 9000}
 
 	appErr := a.UpdateAgentSettings(agentTestAdmin(), settings)
 	if appErr != nil {
@@ -215,7 +219,9 @@ func TestAgentSettingsSurviveARestart(t *testing.T) {
 	}
 
 	provider := restartedConfig.AgentSettings.Providers[0]
-	if provider.APIKey != "new-secret" || len(provider.Models) != 2 {
+	wantSizes := map[string]int{"model-a": 32768}
+
+	if provider.APIKey != "new-secret" || len(provider.Models) != 2 || !maps.Equal(provider.ModelContextTokens, wantSizes) {
 		t.Errorf("unexpected provider after a restart: %+v", provider)
 	}
 }
@@ -260,7 +266,8 @@ func TestListAgentProviderModelsUsesTheSavedKey(t *testing.T) {
 		t.Fatalf("ListAgentProviderModels: %v", appErr)
 	}
 
-	if !slices.Equal(models, []string{"llama3.3", "qwen3:8b"}) {
+	want := []model.AgentProviderModel{{Name: "llama3.3"}, {Name: "qwen3:8b"}}
+	if !slices.Equal(models, want) {
 		t.Errorf("want the server's models, got %v", models)
 	}
 

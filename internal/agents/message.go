@@ -36,11 +36,25 @@ const (
 	FinishedOther      FinishReason = "other"
 )
 
+// InputTokens counts the whole request, including the part read from or
+// written to the provider's cache, so the token limit means the same with
+// every provider.
 type TokenUsage struct {
-	InputTokens  int64
-	OutputTokens int64
+	InputTokens      int64
+	OutputTokens     int64
+	CacheReadTokens  int64
+	CacheWriteTokens int64
 }
 
 func (u TokenUsage) Total() int64 {
 	return u.InputTokens + u.OutputTokens
+}
+
+func (u TokenUsage) add(other TokenUsage) TokenUsage {
+	return TokenUsage{
+		InputTokens:      u.InputTokens + other.InputTokens,
+		OutputTokens:     u.OutputTokens + other.OutputTokens,
+		CacheReadTokens:  u.CacheReadTokens + other.CacheReadTokens,
+		CacheWriteTokens: u.CacheWriteTokens + other.CacheWriteTokens,
+	}
 }

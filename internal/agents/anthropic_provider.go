@@ -34,6 +34,10 @@ func (p *AnthropicProvider) StreamReply(ctx context.Context, request ProviderReq
 		MaxTokens: anthropicMaxOutputTokens,
 		Messages:  anthropicMessages(request.Messages),
 		Tools:     anthropicTools(request.Tools),
+
+		// Caches the request up to its last message, so the next step of a
+		// reply reads everything before its new part from the cache.
+		CacheControl: anthropic.NewCacheControlEphemeralParam(),
 	}
 
 	if request.Instructions != "" {
@@ -89,13 +93,23 @@ func (p *AnthropicProvider) StreamReply(ctx context.Context, request ProviderReq
 		Text:         text,
 		ToolCalls:    toolCalls,
 		FinishReason: anthropicFinishReason(answer.StopReason),
-		TokenUsage: TokenUsage{
-			InputTokens:  answer.Usage.InputTokens,
-			OutputTokens: answer.Usage.OutputTokens,
-		},
+		TokenUsage:   anthropicTokenUsage(answer.Usage),
 	}
 
 	return reply, nil
+}
+
+// Anthropic leaves the tokens read from or written to the cache out of
+// input_tokens.
+func anthropicTokenUsage(usage anthropic.Usage) TokenUsage {
+	inputTokens := usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens
+
+	return TokenUsage{
+		InputTokens:      inputTokens,
+		OutputTokens:     usage.OutputTokens,
+		CacheReadTokens:  usage.CacheReadInputTokens,
+		CacheWriteTokens: usage.CacheCreationInputTokens,
+	}
 }
 
 // anthropicMessages puts tool results that follow each other into one user

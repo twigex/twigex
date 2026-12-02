@@ -6,9 +6,11 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
 )
 
 var IsDev bool = false
@@ -191,7 +193,39 @@ func (c *ConfigStore) loadAgentSettings() {
 
 	setStrSlice(&provider.Models, "TWIGEX_AGENTS_PROVIDER_MODELS")
 
+	provider.ModelContextTokens = modelContextTokens(os.Getenv("TWIGEX_AGENTS_PROVIDER_CONTEXT_TOKENS"))
+
 	c.Config.AgentSettings.Providers = []model.AIProvider{provider}
+}
+
+// modelContextTokens reads model sizes written as "llama3.3=32768,qwen3:8b=16384".
+// Model names do not hold = or a comma, so both can separate them.
+func modelContextTokens(value string) map[string]int {
+	sizes := map[string]int{}
+
+	if strings.TrimSpace(value) == "" {
+		return sizes
+	}
+
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+
+		modelName, tokensText, hasSize := strings.Cut(part, "=")
+		modelName = strings.TrimSpace(modelName)
+
+		tokens, err := strconv.Atoi(strings.TrimSpace(tokensText))
+		if !hasSize || err != nil || modelName == "" || tokens <= 0 {
+			tlog.Errorw("Invalid model context size, it is left out", "value", part)
+			continue
+		}
+
+		sizes[modelName] = tokens
+	}
+
+	return sizes
 }
 
 func (c *ConfigStore) loadFeatureFlags() {
