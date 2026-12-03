@@ -46,8 +46,9 @@ type fakeChartEngine struct {
 
 func (*fakeChartEngine) FieldList(context.Context, string) (*collimato.FieldList, error) {
 	orders := collimato.DatasetFields{
-		Name:  "orders",
-		Title: "Orders",
+		Name:     "orders",
+		Title:    "Orders",
+		FolderID: "folder-sales",
 		Fields: []collimato.Field{
 			{Key: "orders.status", Kind: collimato.FieldKindDimension, Type: "string"},
 			{Key: "orders.created_at", Kind: collimato.FieldKindDimension, Type: "time"},
@@ -323,16 +324,30 @@ func TestQueryDatasetSaysWhenTheQueryTakesTooLong(t *testing.T) {
 	}
 }
 
-func TestListDatasetsGivesEachDatasetsTitle(t *testing.T) {
-	a, _, _ := collimatoToolApp(chartMaker)
+func TestListDatasetsGivesEachDatasetsTitleAndFolder(t *testing.T) {
+	a, collimatoStore, _ := collimatoToolApp(chartMaker)
+
+	collimatoStore.folders = []model.CollimatoFolder{
+		{ID: "folder-shop", Name: "Shop"},
+		{ID: "folder-sales", ParentID: "folder-shop", Name: "Sales"},
+	}
 
 	output, err := a.listDatasetsTool().Run(context.Background(), analyst(), `{"workspace_id":"ws"}`)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
-	if !strings.Contains(output, `"title":"Orders"`) || !strings.Contains(output, `"measures":["orders.count","orders.total"]`) {
-		t.Errorf("want the title and the measures, got %s", output)
+	if !strings.Contains(output, `"title":"Orders","folder":"Shop / Sales"`) || !strings.Contains(output, `"measures":["orders.count","orders.total"]`) {
+		t.Errorf("want the title, the folder and the measures, got %s", output)
+	}
+
+	output, err = a.listDatasetsTool().Run(context.Background(), analyst(), `{"workspace_id":"ws","dataset":"sales"}`)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if !strings.Contains(output, `"name":"orders"`) {
+		t.Errorf("want a dataset found by its folder, got %s", output)
 	}
 }
 

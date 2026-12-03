@@ -16,6 +16,7 @@ import (
 type agentDataset struct {
 	Name       string   `json:"name"`
 	Title      string   `json:"title,omitempty"`
+	Folder     string   `json:"folder,omitempty"`
 	Fields     []string `json:"fields"`
 	TimeFields []string `json:"time_fields"`
 	Measures   []string `json:"measures"`
@@ -26,6 +27,7 @@ type agentDataset struct {
 type agentDatasetName struct {
 	Name       string `json:"name"`
 	Title      string `json:"title,omitempty"`
+	Folder     string `json:"folder,omitempty"`
 	Fields     int    `json:"fields"`
 	TimeFields int    `json:"time_fields"`
 	Measures   int    `json:"measures"`
@@ -134,7 +136,7 @@ func (a *App) listDatasetsTool() agentFuncTool {
 		"Lists the datasets in a Collimato workspace with the fields, time fields and measures the user is allowed to see. When they are too many to list at once, it lists their names; then ask for one dataset by name.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
-			"dataset":      textField("Optional. Part of a dataset's name or title, to list only those datasets with their fields."),
+			"dataset":      textField("Optional. Part of a dataset's name, title or folder, to list only those datasets with their fields."),
 		}, "workspace_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
@@ -154,20 +156,30 @@ func (a *App) listDatasetsTool() agentFuncTool {
 				return "", agentToolError(appErr)
 			}
 
+			folders, appErr := a.workspaceFolders(ctx, workspaceID)
+			if appErr != nil {
+				return "", agentToolError(appErr)
+			}
+
+			paths := folderPaths(folders)
+
 			search := strings.ToLower(strings.TrimSpace(values.Dataset))
 			datasets := []agentDataset{}
 
 			for _, datasetFields := range fieldList.Datasets {
 				nameMatches := strings.Contains(strings.ToLower(datasetFields.Name), search)
 				titleMatches := strings.Contains(strings.ToLower(datasetFields.Title), search)
+				folder := paths[datasetFields.FolderID]
+				folderMatches := strings.Contains(strings.ToLower(folder), search)
 
-				if search != "" && !nameMatches && !titleMatches {
+				if search != "" && !nameMatches && !titleMatches && !folderMatches {
 					continue
 				}
 
 				dataset := agentDataset{
 					Name:       datasetFields.Name,
 					Title:      datasetFields.Title,
+					Folder:     folder,
 					Fields:     []string{},
 					TimeFields: []string{},
 					Measures:   []string{},
@@ -206,6 +218,7 @@ func (a *App) listDatasetsTool() agentFuncTool {
 				name := agentDatasetName{
 					Name:       dataset.Name,
 					Title:      dataset.Title,
+					Folder:     dataset.Folder,
 					Fields:     len(dataset.Fields),
 					TimeFields: len(dataset.TimeFields),
 					Measures:   len(dataset.Measures),

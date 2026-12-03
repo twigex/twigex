@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             >
                 <span class="block truncate">{{
                     selectedModel
-                        ? selectedModel.table
+                        ? selectedModel.title || selectedModel.name
                         : t("collimato.charts.new_chart.select_model")
                 }}</span>
                 <span class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2">
@@ -36,37 +36,53 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <ListboxOptions
                     class="absolute z-10 mt-1 max-h-56 w-full overflow-auto rounded-md bg-white py-1 text-sm shadow-lg ring-1 ring-black/5 focus:outline-none"
                 >
-                    <ListboxOption
-                        as="template"
-                        v-for="c in dataModels"
-                        :key="c"
-                        :value="c"
-                        v-slot="{ active, selected }"
-                    >
+                    <template v-for="group in groups" :key="group.key">
                         <li
-                            :class="[
-                                active ? 'bg-indigo-600 text-white' : 'text-gray-900',
-                                'relative cursor-default select-none py-2 pl-3 pr-9',
-                            ]"
+                            role="presentation"
+                            class="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-gray-400"
                         >
-                            <span
-                                :class="[
-                                    selected ? 'font-semibold' : 'font-normal',
-                                    'block truncate',
-                                ]"
-                                >{{ c.table }}</span
-                            >
-                            <span
-                                v-if="selected"
-                                :class="[
-                                    active ? 'text-white' : 'text-indigo-600',
-                                    'absolute inset-y-0 right-0 flex items-center pr-4',
-                                ]"
-                            >
-                                <CheckIcon class="h-5 w-5" aria-hidden="true" />
-                            </span>
+                            {{ groupTitle(group) }}
                         </li>
-                    </ListboxOption>
+                        <ListboxOption
+                            as="template"
+                            v-for="c in group.models"
+                            :key="c.name"
+                            :value="c"
+                            v-slot="{ active, selected }"
+                        >
+                            <li
+                                :class="[
+                                    active ? 'bg-indigo-600 text-white' : 'text-gray-900',
+                                    'relative cursor-default select-none py-2 pl-3 pr-9',
+                                ]"
+                            >
+                                <span
+                                    :class="[
+                                        selected ? 'font-semibold' : 'font-normal',
+                                        'block truncate',
+                                    ]"
+                                    >{{ c.title || c.name }}</span
+                                >
+                                <span
+                                    v-if="showsName(c)"
+                                    :class="[
+                                        active ? 'text-indigo-200' : 'text-gray-400',
+                                        'block truncate text-xs',
+                                    ]"
+                                    >{{ c.name }}</span
+                                >
+                                <span
+                                    v-if="selected"
+                                    :class="[
+                                        active ? 'text-white' : 'text-indigo-600',
+                                        'absolute inset-y-0 right-0 flex items-center pr-4',
+                                    ]"
+                                >
+                                    <CheckIcon class="h-5 w-5" aria-hidden="true" />
+                                </span>
+                            </li>
+                        </ListboxOption>
+                    </template>
                 </ListboxOptions>
             </transition>
         </div>
@@ -77,8 +93,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { t } from "@/i18n/index.js";
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/vue";
 import { CheckIcon, ChevronUpDownIcon } from "@heroicons/vue/20/solid";
+import { computed } from "vue";
+import { groupDataModels, groupTitle, showsName } from "@/utils/collimato/modelGroups.js";
 
-defineProps({
+const props = defineProps({
     dataModels: {
         type: Array,
         default: () => [],
@@ -90,4 +108,6 @@ defineProps({
 });
 
 const emit = defineEmits(["select"]);
+
+const groups = computed(() => groupDataModels(props.dataModels));
 </script>

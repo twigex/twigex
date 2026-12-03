@@ -74,7 +74,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         :key="model.name"
                                         class="inline-flex items-center gap-x-1 rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-medium text-indigo-700"
                                     >
-                                        {{ model.name }}
+                                        {{ model.title || model.name }}
                                         <button
                                             type="button"
                                             @click="deselect(model)"
@@ -100,40 +100,58 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         {{ t("common.label.no_results") }}
                                     </p>
                                 </div>
-                                <ul v-else role="list" class="divide-y divide-gray-100">
-                                    <li
-                                        v-for="model in filteredModels"
-                                        :key="model.name"
-                                        class="flex items-center gap-x-3 px-4 py-3 hover:bg-gray-50 cursor-pointer"
-                                        @click="toggleModel(model)"
-                                    >
-                                        <div
-                                            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-                                            :class="
-                                                isSelected(model) ? 'bg-indigo-100' : 'bg-gray-100'
-                                            "
+                                <template v-else>
+                                    <template v-for="group in modelGroups" :key="group.key">
+                                        <p
+                                            class="sticky top-0 bg-gray-50 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400"
                                         >
-                                            <CircleStackIcon
-                                                class="h-4 w-4"
-                                                :class="
-                                                    isSelected(model)
-                                                        ? 'text-indigo-600'
-                                                        : 'text-gray-400'
-                                                "
-                                                aria-hidden="true"
-                                            />
-                                        </div>
-                                        <span
-                                            class="flex-1 text-sm font-medium text-gray-900 truncate"
-                                            >{{ model.name }}</span
-                                        >
-                                        <CheckIcon
-                                            v-if="isSelected(model)"
-                                            class="h-4 w-4 shrink-0 text-indigo-600"
-                                            aria-hidden="true"
-                                        />
-                                    </li>
-                                </ul>
+                                            {{ groupTitle(group) }}
+                                        </p>
+                                        <ul role="list" class="divide-y divide-gray-100">
+                                            <li
+                                                v-for="model in group.models"
+                                                :key="model.name"
+                                                class="flex items-center gap-x-3 px-4 py-3 hover:bg-gray-50 cursor-pointer"
+                                                @click="toggleModel(model)"
+                                            >
+                                                <div
+                                                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                                                    :class="
+                                                        isSelected(model)
+                                                            ? 'bg-indigo-100'
+                                                            : 'bg-gray-100'
+                                                    "
+                                                >
+                                                    <CircleStackIcon
+                                                        class="h-4 w-4"
+                                                        :class="
+                                                            isSelected(model)
+                                                                ? 'text-indigo-600'
+                                                                : 'text-gray-400'
+                                                        "
+                                                        aria-hidden="true"
+                                                    />
+                                                </div>
+                                                <span class="flex min-w-0 flex-1 flex-col">
+                                                    <span
+                                                        class="truncate text-sm font-medium text-gray-900"
+                                                        >{{ model.title || model.name }}</span
+                                                    >
+                                                    <span
+                                                        v-if="showsName(model)"
+                                                        class="truncate text-xs text-gray-400"
+                                                        >{{ model.name }}</span
+                                                    >
+                                                </span>
+                                                <CheckIcon
+                                                    v-if="isSelected(model)"
+                                                    class="h-4 w-4 shrink-0 text-indigo-600"
+                                                    aria-hidden="true"
+                                                />
+                                            </li>
+                                        </ul>
+                                    </template>
+                                </template>
                             </div>
 
                             <!-- Footer -->
@@ -181,6 +199,12 @@ import { t } from "@/i18n/index.js";
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from "@headlessui/vue";
 import { CheckIcon, MagnifyingGlassIcon, XMarkIcon } from "@heroicons/vue/20/solid";
 import { CircleStackIcon } from "@heroicons/vue/24/outline";
+import {
+    groupDataModels,
+    groupTitle,
+    modelMatches,
+    showsName,
+} from "@/utils/collimato/modelGroups.js";
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -197,8 +221,10 @@ const filteredModels = computed(() => {
 
     if (!q) return props.dataModels;
 
-    return props.dataModels.filter((m) => m.name.toLowerCase().includes(q));
+    return props.dataModels.filter((m) => modelMatches(m, q));
 });
+
+const modelGroups = computed(() => groupDataModels(filteredModels.value));
 
 function isSelected(model) {
     return selectedModels.value.some((m) => m.name === model.name);

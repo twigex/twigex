@@ -219,7 +219,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                             >
                                 <template v-if="pendingDelete.table === item">
                                     <span class="text-sm text-red-700">{{
-                                        t("collimato.roles.remove_confirm", { name: item.name })
+                                        t("collimato.roles.remove_confirm", {
+                                            name: modelTitle(item.name),
+                                        })
                                     }}</span>
                                     <div class="flex items-center gap-x-2">
                                         <button
@@ -250,7 +252,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             class="h-4 w-4 shrink-0 text-gray-400"
                                             aria-hidden="true"
                                         />
-                                        <span class="text-sm text-gray-900">{{ item.name }}</span>
+                                        <span class="text-sm text-gray-900">{{
+                                            modelTitle(item.name)
+                                        }}</span>
                                     </div>
                                     <button
                                         v-if="!readOnly"
@@ -309,7 +313,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <template v-if="pendingDelete.column === item">
                                     <span class="text-sm text-red-700 truncate">{{
                                         t("collimato.roles.remove_confirm", {
-                                            name: `${item.table} / ${item.field}`,
+                                            name: `${modelTitle(item.table)} / ${fieldTitle(item.field)}`,
                                         })
                                     }}</span>
                                     <div class="flex shrink-0 items-center gap-x-2 ml-3">
@@ -342,11 +346,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             aria-hidden="true"
                                         />
                                         <span class="text-sm text-gray-900 truncate">{{
-                                            item.table
+                                            modelTitle(item.table)
                                         }}</span>
                                         <span class="text-gray-300">/</span>
                                         <span class="text-sm text-gray-500 truncate">{{
-                                            item.field
+                                            fieldTitle(item.field)
                                         }}</span>
                                     </div>
                                     <button
@@ -406,7 +410,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <template v-if="pendingDelete.row === item">
                                     <span class="text-sm text-red-700 truncate">{{
                                         t("collimato.roles.remove_confirm", {
-                                            name: item.member,
+                                            name: fieldTitle(item.member, true),
                                         })
                                     }}</span>
                                     <div class="flex shrink-0 items-center gap-x-2 ml-3">
@@ -435,7 +439,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <template v-else>
                                     <div class="flex items-center gap-x-2 min-w-0 flex-1">
                                         <span class="text-sm font-medium text-gray-900 truncate">{{
-                                            item.member
+                                            fieldTitle(item.member, true)
                                         }}</span>
                                         <span
                                             class="inline-flex items-center rounded-md bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600"
@@ -742,6 +746,36 @@ const permissionGroups = [
     },
 ];
 
+// Folders only group the data models, so the lists are shown without them
+// when they cannot be read.
+function loadFolders() {
+    return collimatoService
+        .folders(route.params.workspaceId)
+        .then((response) => response.data)
+        .catch(() => []);
+}
+
+// modelTitle gives a dataset's or view's title, or its name when the field
+// list does not have it, such as one this role grants but that was deleted.
+function modelTitle(name) {
+    const found = dataModels.value.find((model) => model.name === name);
+
+    return found?.title || name;
+}
+
+function fieldTitle(key, withDataset = false) {
+    for (const model of dataModels.value) {
+        const fields = model.dimensions.concat(model.measures);
+        const found = fields.find((field) => field.name === key);
+
+        if (found) {
+            return withDataset ? found.fullTitle : found.title;
+        }
+    }
+
+    return key;
+}
+
 const selectedDataModels = computed(() =>
     dataModels.value.filter((model) => tablePermissions.value.some((p) => p.name === model.name)),
 );
@@ -828,9 +862,12 @@ onMounted(async () => {
     }
 
     try {
-        const response = await collimatoService.roleFieldList(route.params.workspaceId);
+        const [response, folders] = await Promise.all([
+            collimatoService.roleFieldList(route.params.workspaceId),
+            loadFolders(),
+        ]);
 
-        dataModels.value = toDataModels(response.data);
+        dataModels.value = toDataModels(response.data, folders);
     } catch (err) {
         // The form stays hidden: shown without the field list and the role,
         // a save would replace the role's tables and rules with nothing.

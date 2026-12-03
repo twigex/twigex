@@ -752,6 +752,10 @@
     "translation": "Lomu pārvaldībai nepieciešams maksas plāns."
   },
   {
+    "id": "datamodel.changed",
+    "translation": "Kāds cits vienlaikus mainīja šos datu modeļus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Diviem šī datu modeļa laukiem ir vienāds nosaukums. Piešķiriet katram laukam savu nosaukumu."
   },
@@ -1190,6 +1194,30 @@
   {
     "id": "collimato.forbidden",
     "translation": "Jums nav atļaujas piekļūt šai darba videi."
+  },
+  {
+    "id": "collimato.folder.invalid_name",
+    "translation": "Mapes nosaukumam jābūt no 1 līdz 100 rakstzīmēm garam."
+  },
+  {
+    "id": "collimato.folder.not_found",
+    "translation": "Mape vairs nepastāv. Atsvaidziniet lapu un mēģiniet vēlreiz."
+  },
+  {
+    "id": "collimato.folder.name_taken",
+    "translation": "Mape ar šādu nosaukumu tur jau ir."
+  },
+  {
+    "id": "collimato.folder.not_empty",
+    "translation": "Dzēst var tikai tukšu mapi. Vispirms pārvietojiet no tās mapes, datu kopas un skatus."
+  },
+  {
+    "id": "collimato.folder.invalid_parent",
+    "translation": "Mapi nevar pārvietot pašu sevī vai mapē, kas ir tās iekšpusē."
+  },
+  {
+    "id": "collimato.folder.failed",
+    "translation": "Neizdevās saglabāt mapes. Lūdzu, mēģiniet vēlreiz."
   },
   {
     "id": "collimato.create_failed",

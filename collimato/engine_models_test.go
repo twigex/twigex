@@ -228,3 +228,62 @@ func TestEngineModelsSkipsFilesOfOtherTypes(t *testing.T) {
 		t.Errorf("a file of another type became a model: %+v", models)
 	}
 }
+
+func TestTitleAndFolderReachTheFieldList(t *testing.T) {
+	savedTasks := `{
+		"name": "AbCd_t3f2",
+		"title": "Tasks",
+		"folder_id": "folder-marketing",
+		"sql_table": "AbCd_t3f2",
+		"connection_id": "connection-1",
+		"dimensions": [{"name": "name", "sql": "name", "type": "string"}],
+		"measures": [{"name": "count", "type": "count"}]
+	}`
+
+	savedStoreRegions := `{
+		"name": "store_regions",
+		"sql_table": "store_regions",
+		"connection_id": "connection-1",
+		"dimensions": [{"name": "name", "sql": "name", "type": "string"}]
+	}`
+
+	savedOverview := `{
+		"name": "overview",
+		"title": "Project overview",
+		"folder_id": "folder-marketing",
+		"parts": [{"join_path": "AbCd_t3f2", "includes": ["*"]}]
+	}`
+
+	files := []model.CollimatoWorkspaceFile{
+		savedFile("AbCd_t3f2.yml", model.CollimatoFileTypeDataset, savedTasks),
+		savedFile("overview.yml", model.CollimatoFileTypeView, savedOverview),
+		savedFile("store_regions.yml", model.CollimatoFileTypeDataset, savedStoreRegions),
+	}
+
+	models, _ := EngineModels(files)
+	fieldList := FieldListFor(models, queryengine.ListFields(models))
+
+	got := make(map[string]DatasetFields)
+	for _, datasetFields := range fieldList.Datasets {
+		got[datasetFields.Name] = datasetFields
+	}
+
+	tasks := got["AbCd_t3f2"]
+	if tasks.Title != "Tasks" || tasks.FolderID != "folder-marketing" {
+		t.Errorf("want dataset titled Tasks in folder-marketing, got %q in %q", tasks.Title, tasks.FolderID)
+	}
+
+	if tasks.Fields[0].FullTitle != "Tasks Name" {
+		t.Errorf("want the field's full title to start with the dataset's title, got %q", tasks.Fields[0].FullTitle)
+	}
+
+	overview := got["overview"]
+	if overview.Title != "Project overview" || overview.FolderID != "folder-marketing" {
+		t.Errorf("want view titled Project overview in folder-marketing, got %q in %q", overview.Title, overview.FolderID)
+	}
+
+	storeRegions := got["store_regions"]
+	if storeRegions.Title != "Store Regions" || storeRegions.FolderID != "" {
+		t.Errorf("want a dataset without a title to get one from its name and no folder, got %q in %q", storeRegions.Title, storeRegions.FolderID)
+	}
+}

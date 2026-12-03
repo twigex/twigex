@@ -353,6 +353,11 @@ type CollimatoStore interface {
 	GetWorkspaceFile(workspaceID, name, fileType string) (*model.CollimatoWorkspaceFile, error)
 	UpdateWorkspaceFile(file model.CollimatoWorkspaceFile) (*model.CollimatoWorkspaceFile, error)
 	DeleteWorkspaceFile(workspaceID, name, fileType string) error
+	GetFolders(ctx context.Context, workspaceID string) ([]model.CollimatoFolder, error)
+	CreateFolder(ctx context.Context, folder model.CollimatoFolder) (*model.CollimatoFolder, error)
+	UpdateFolder(ctx context.Context, folder model.CollimatoFolder) error
+	DeleteFolder(ctx context.Context, workspaceID, folderID string) error
+	ChangeBuilderModels(ctx context.Context, workspaceID string, changes []model.BuilderModelChange) error
 }
 
 type GraphStore interface {

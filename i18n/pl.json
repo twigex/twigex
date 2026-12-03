@@ -752,6 +752,10 @@
     "translation": "Zarządzanie rolami wymaga planu płatnego."
   },
   {
+    "id": "datamodel.changed",
+    "translation": "Ktoś inny jednocześnie zmienił te modele danych. Spróbuj ponownie."
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Dwa pola w tym modelu danych mają tę samą nazwę. Nadaj każdemu polu własną nazwę."
   },
@@ -1190,6 +1194,30 @@
   {
     "id": "collimato.forbidden",
     "translation": "Nie masz uprawnień dostępu do tego obszaru roboczego."
+  },
+  {
+    "id": "collimato.folder.invalid_name",
+    "translation": "Nazwa folderu musi mieć od 1 do 100 znaków."
+  },
+  {
+    "id": "collimato.folder.not_found",
+    "translation": "Folder już nie istnieje. Odśwież stronę i spróbuj ponownie."
+  },
+  {
+    "id": "collimato.folder.name_taken",
+    "translation": "Folder o tej nazwie już tam jest."
+  },
+  {
+    "id": "collimato.folder.not_empty",
+    "translation": "Usunąć można tylko pusty folder. Najpierw przenieś z niego foldery, zbiory danych i widoki."
+  },
+  {
+    "id": "collimato.folder.invalid_parent",
+    "translation": "Folderu nie można przenieść do niego samego ani do folderu w nim."
+  },
+  {
+    "id": "collimato.folder.failed",
+    "translation": "Nie udało się zapisać folderów. Spróbuj ponownie."
   },
   {
     "id": "collimato.create_failed",

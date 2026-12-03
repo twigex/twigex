@@ -15,6 +15,7 @@ type FieldList struct {
 type SourceFields struct {
 	Name   string
 	Title  string
+	Folder string
 	IsView bool
 	Fields []Field
 	Errors []ModelError
@@ -124,6 +125,7 @@ func listDatasetFields(dataset Dataset, datasetErrors []ModelError) SourceFields
 	datasetFields := SourceFields{
 		Name:   dataset.Name,
 		Title:  titleOrMadeFromName(dataset.Title, dataset.Name),
+		Folder: dataset.Folder,
 		Errors: datasetErrors,
 	}
 

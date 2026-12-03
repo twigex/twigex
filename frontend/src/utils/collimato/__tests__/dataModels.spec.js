@@ -40,6 +40,7 @@ describe("toDataModels", () => {
                 name: "orders",
                 table: "orders",
                 title: "Orders",
+                folder: "",
                 isView: false,
                 join: 1,
                 dimensions: [
@@ -60,5 +61,18 @@ describe("toDataModels", () => {
                 ],
             },
         ]);
+    });
+
+    it("names a dataset's folder by its path", () => {
+        const fieldList = {
+            datasets: [{ name: "orders", title: "Orders", folderId: "sales", fields: [] }],
+        };
+        const folders = [
+            { id: "shop", parent_id: "", name: "Shop" },
+            { id: "sales", parent_id: "shop", name: "Sales" },
+        ];
+
+        expect(toDataModels(fieldList, folders)[0].folder).toBe("Shop / Sales");
+        expect(toDataModels(fieldList)[0].folder).toBe("");
     });
 });

@@ -74,7 +74,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <p
                                         class="sticky top-0 bg-white px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-gray-400"
                                     >
-                                        {{ group.table }}
+                                        {{ group.title || group.table }}
                                     </p>
                                     <button
                                         v-for="item in [...group.measures, ...group.dimensions]"

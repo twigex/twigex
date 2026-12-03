@@ -194,6 +194,36 @@ const collimatoService = {
         return axios.post(`/collimato/workspaces/${workspaceId}/files/build-view`, data);
     },
 
+    // moveDataModels puts saved datasets and views into a folder, or takes them
+    // out of their folder when folderId is empty: files = [{ name, filetype }].
+    moveDataModels(workspaceId, files, folderId) {
+        return axios.post(`/collimato/workspaces/${workspaceId}/files/move`, {
+            files,
+            folder_id: folderId,
+        });
+    },
+
+    folders(workspaceId) {
+        return axios.get(`/collimato/workspaces/${workspaceId}/folders`);
+    },
+
+    createFolder(workspaceId, name, parentId) {
+        return axios.post(`/collimato/workspaces/${workspaceId}/folders`, {
+            name,
+            parent_id: parentId,
+        });
+    },
+
+    // updateFolder renames a folder or moves it: patch = { name, parent_id },
+    // either one left out to keep it.
+    updateFolder(workspaceId, folderId, patch) {
+        return axios.put(`/collimato/workspaces/${workspaceId}/folders/${folderId}`, patch);
+    },
+
+    deleteFolder(workspaceId, folderId) {
+        return axios.delete(`/collimato/workspaces/${workspaceId}/folders/${folderId}`);
+    },
+
     tables(workspaceId) {
         return axios.get(`/collimato/workspaces/${workspaceId}/tables`);
     },
