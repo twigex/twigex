@@ -92,6 +92,15 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         </div>
                                     </div>
 
+                                    <TitleAndFolderFields
+                                        v-model:title="viewTitle"
+                                        v-model:folder="viewFolder"
+                                        :title-placeholder="viewName"
+                                        :folders="folders"
+                                        :workspace-id="workspaceId"
+                                        @folder-created="emit('folder-created', $event)"
+                                    />
+
                                     <!-- Base dataset members -->
                                     <div v-if="baseDataset">
                                         <h3 class="text-sm font-semibold text-gray-900">
@@ -229,6 +238,7 @@ import { XMarkIcon } from "@heroicons/vue/20/solid";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import MemberPicker from "@/components/Collimato/Builder/MemberPicker.vue";
+import TitleAndFolderFields from "@/components/Collimato/Builder/TitleAndFolderFields.vue";
 import collimatoService from "@/services/collimatoService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
@@ -240,9 +250,10 @@ const props = defineProps({
     // Datasets available as view members, each { name, model } (model may be null
     // for hand-written datasets, in which case all members are included via "*").
     existingDatasets: { type: Array, default: () => [] },
+    folders: { type: Array, default: () => [] },
     editFile: { type: Object, default: null },
 });
-const emit = defineEmits(["close", "saved"]);
+const emit = defineEmits(["close", "saved", "folder-created"]);
 
 const alertStore = useAlertStore();
 
@@ -251,6 +262,8 @@ const inputClass =
     "mt-1 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm";
 
 const viewName = ref("");
+const viewTitle = ref("");
+const viewFolder = ref("");
 const baseDataset = ref("");
 const baseIncludes = ref([]);
 const joinedDatasets = ref([]); // [{ dataset, includes: [], prefix }]
@@ -342,6 +355,8 @@ function addJoinedDataset() {
 
 function reset() {
     viewName.value = "";
+    viewTitle.value = "";
+    viewFolder.value = "";
     baseDataset.value = "";
     baseIncludes.value = [];
     joinedDatasets.value = [];
@@ -356,8 +371,21 @@ function expandIncludes(datasetName, includes) {
     return includes || [];
 }
 
+// existingFolderId keeps a saved folder only while the workspace has it, so a
+// model in a folder deleted meanwhile is saved without one. With no folders
+// listed, which is also how a failed load looks, the folder is kept.
+function existingFolderId(folderId) {
+    if (!folderId || props.folders.length === 0) return folderId ?? "";
+
+    const found = props.folders.some((folder) => folder.id === folderId);
+
+    return found ? folderId : "";
+}
+
 function hydrateFromModel(model) {
     viewName.value = model.name;
+    viewTitle.value = model.title ?? "";
+    viewFolder.value = existingFolderId(model.folder_id);
     const refs = model.parts || [];
     const baseRef = refs.find((r) => !r.join_path.includes("."));
 
@@ -410,7 +438,12 @@ async function save() {
 
     try {
         const res = await collimatoService.buildView(props.workspaceId, {
-            model: { name: viewName.value, parts },
+            model: {
+                name: viewName.value,
+                title: viewTitle.value.trim() || undefined,
+                folder_id: viewFolder.value || undefined,
+                parts,
+            },
             overwrite: isEdit.value,
         });
 

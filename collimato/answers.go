@@ -35,6 +35,7 @@ func FieldListFor(models queryengine.Models, engineFieldList queryengine.FieldLi
 		datasetFields := DatasetFields{
 			Name:      dataset.Name,
 			Title:     dataset.Title,
+			FolderID:  dataset.Folder,
 			IsView:    dataset.IsView,
 			JoinGroup: joinGroups[dataset.Name],
 			Fields:    []Field{},

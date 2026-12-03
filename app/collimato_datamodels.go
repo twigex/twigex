@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/twigex/twigex/collimato"
 	"github.com/twigex/twigex/model"
@@ -236,13 +237,23 @@ func handWrittenNames(name string) []string {
 }
 
 // SaveDataset saves a dataset made in the builder.
-func (a *App) SaveDataset(user model.User, workspaceID string, m model.Dataset, overwrite bool) (*model.DataModelFile, *model.AppError) {
+func (a *App) SaveDataset(ctx context.Context, user model.User, workspaceID string, m model.Dataset, overwrite bool) (*model.DataModelFile, *model.AppError) {
 	if appErr := a.checkDataModelWrite(user, workspaceID, m.Name, model.CollimatoFileTypeDataset, overwrite); appErr != nil {
 		return nil, appErr
 	}
 
 	if !isValidIdentifier(m.Name) || m.SqlTable == "" || len(m.Dimensions) == 0 {
 		return nil, model.NewAppError("datamodel.invalid_model", http.StatusBadRequest)
+	}
+
+	m.Title = strings.TrimSpace(m.Title)
+
+	if utf8.RuneCountInString(m.Title) > maxDataModelTitleLength {
+		return nil, model.NewAppError("datamodel.invalid_model", http.StatusBadRequest)
+	}
+
+	if appErr := a.checkFolderExists(ctx, workspaceID, m.FolderID); appErr != nil {
+		return nil, appErr
 	}
 
 	for _, d := range m.Dimensions {
@@ -286,14 +297,26 @@ func (a *App) SaveDataset(user model.User, workspaceID string, m model.Dataset, 
 	return a.saveBuilderModel(user, workspaceID, m.Name, model.CollimatoFileTypeDataset, m, overwrite)
 }
 
+const maxDataModelTitleLength = 100
+
 // SaveView saves a view made in the builder.
-func (a *App) SaveView(user model.User, workspaceID string, m model.View, overwrite bool) (*model.DataModelFile, *model.AppError) {
+func (a *App) SaveView(ctx context.Context, user model.User, workspaceID string, m model.View, overwrite bool) (*model.DataModelFile, *model.AppError) {
 	if appErr := a.checkDataModelWrite(user, workspaceID, m.Name, model.CollimatoFileTypeView, overwrite); appErr != nil {
 		return nil, appErr
 	}
 
 	if !isValidIdentifier(m.Name) || len(m.Parts) == 0 {
 		return nil, model.NewAppError("datamodel.invalid_model", http.StatusBadRequest)
+	}
+
+	m.Title = strings.TrimSpace(m.Title)
+
+	if utf8.RuneCountInString(m.Title) > maxDataModelTitleLength {
+		return nil, model.NewAppError("datamodel.invalid_model", http.StatusBadRequest)
+	}
+
+	if appErr := a.checkFolderExists(ctx, workspaceID, m.FolderID); appErr != nil {
+		return nil, appErr
 	}
 
 	for _, part := range m.Parts {

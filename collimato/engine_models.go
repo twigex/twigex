@@ -106,6 +106,8 @@ func datasetFromBuilderModel(builderModel string) (queryengine.Dataset, error) {
 
 	dataset := queryengine.Dataset{
 		Name:         saved.Name,
+		Title:        saved.Title,
+		Folder:       saved.FolderID,
 		Table:        saved.SqlTable,
 		ConnectionID: saved.ConnectionID,
 	}
@@ -202,7 +204,11 @@ func viewFromBuilderModel(builderModel string) (queryengine.View, error) {
 		return queryengine.View{}, err
 	}
 
-	view := queryengine.View{Name: saved.Name}
+	view := queryengine.View{
+		Name:   saved.Name,
+		Title:  saved.Title,
+		Folder: saved.FolderID,
+	}
 
 	for _, savedPart := range saved.Parts {
 		part := viewPartFromBuilder(savedPart)

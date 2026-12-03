@@ -14,124 +14,27 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
 
             <!-- Main layout -->
-            <div v-else-if="files.length > 0" class="flex-grow overflow-hidden flex">
-                <!-- Left sidebar -->
-                <div class="flex w-64 shrink-0 flex-col border-r overflow-hidden">
-                    <div class="flex items-center justify-between px-3 py-2 border-b">
-                        <span class="text-xs font-semibold uppercase tracking-wide text-gray-400">
-                            {{ t("collimato.data_view.data_models") }}
-                        </span>
-                        <Menu
-                            v-if="collimatoStore.hasPermissionToCreateDataModels"
-                            as="div"
-                            class="relative"
-                        >
-                            <MenuButton
-                                class="flex items-center rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                            >
-                                <PlusIcon class="h-4 w-4" aria-hidden="true" />
-                            </MenuButton>
-                            <transition
-                                enter-active-class="transition ease-out duration-100"
-                                enter-from-class="transform opacity-0 scale-95"
-                                enter-to-class="transform opacity-100 scale-100"
-                                leave-active-class="transition ease-in duration-75"
-                                leave-from-class="transform opacity-100 scale-100"
-                                leave-to-class="transform opacity-0 scale-95"
-                            >
-                                <MenuItems
-                                    class="absolute right-0 z-10 mt-2 w-48 origin-top-right rounded-md bg-white shadow-lg ring-1 ring-black/5 focus:outline-none"
-                                >
-                                    <div class="py-1">
-                                        <MenuItem v-slot="{ active }">
-                                            <button
-                                                @click="openBuilder(null)"
-                                                type="button"
-                                                :class="[
-                                                    active
-                                                        ? 'bg-gray-100 text-gray-900'
-                                                        : 'text-gray-700',
-                                                    'flex w-full items-center px-4 py-2 text-sm font-medium',
-                                                ]"
-                                            >
-                                                {{ t("collimato.builder.new_dataset_visual") }}
-                                            </button>
-                                        </MenuItem>
-                                        <MenuItem v-slot="{ active }">
-                                            <button
-                                                @click="openViewBuilder(null)"
-                                                type="button"
-                                                :class="[
-                                                    active
-                                                        ? 'bg-gray-100 text-gray-900'
-                                                        : 'text-gray-700',
-                                                    'flex w-full items-center px-4 py-2 text-sm font-medium',
-                                                ]"
-                                            >
-                                                {{ t("collimato.view_builder.new_view_visual") }}
-                                            </button>
-                                        </MenuItem>
-                                    </div>
-                                </MenuItems>
-                            </transition>
-                        </Menu>
-                    </div>
-
-                    <nav class="flex-1 overflow-y-auto px-2 py-2">
-                        <ul role="list" class="space-y-0.5">
-                            <li v-for="item in files" :key="item.name" class="group relative">
-                                <button
-                                    @click="switchFile(item)"
-                                    type="button"
-                                    :class="[
-                                        item === selectedFile
-                                            ? 'bg-indigo-50 text-indigo-600'
-                                            : 'text-gray-700 hover:bg-gray-50 hover:text-indigo-600',
-                                        'w-full flex items-center gap-x-2 rounded-md px-2 py-1.5 pr-8 text-sm font-medium text-left',
-                                    ]"
-                                >
-                                    <span class="flex-1 truncate">{{ item.name }}</span>
-                                    <ExclamationTriangleIcon
-                                        v-if="warningOf(item)"
-                                        class="h-4 w-4 shrink-0 text-amber-500"
-                                        :title="warningOf(item)"
-                                        aria-hidden="true"
-                                    />
-                                    <span
-                                        :class="[
-                                            item.type === 'dataset'
-                                                ? 'bg-indigo-100 text-indigo-700'
-                                                : 'bg-emerald-100 text-emerald-700',
-                                            'shrink-0 rounded-full px-1.5 py-0.5 text-xs font-medium',
-                                        ]"
-                                        >{{ item.type }}</span
-                                    >
-                                </button>
-                                <button
-                                    v-if="collimatoStore.hasPermissionToDeleteDataModels"
-                                    @click="
-                                        deleteDialog = true;
-                                        deleteItem = item;
-                                    "
-                                    type="button"
-                                    class="absolute right-1 top-1/2 -translate-y-1/2 invisible group-hover:visible rounded p-0.5 text-red-400 hover:bg-red-100 hover:text-red-600"
-                                >
-                                    <TrashIcon class="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                            </li>
-                        </ul>
-                    </nav>
-
-                    <div v-if="collimatoStore.hasPermissionToCreateDataModels" class="border-t p-2">
-                        <button
-                            type="button"
-                            @click="openBuilder(null)"
-                            class="inline-flex w-full items-center justify-center gap-x-1.5 rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-                        >
-                            {{ t("collimato.data_view.button.new_data_model") }}
-                        </button>
-                    </div>
-                </div>
+            <div
+                v-else-if="files.length > 0 || folders.length > 0"
+                class="flex-grow overflow-hidden flex"
+            >
+                <DataModelSidebar
+                    ref="sidebar"
+                    :workspace-id="route.params.workspaceId"
+                    :files="files"
+                    :selected-file="selectedFile"
+                    :field-list-datasets="fieldList.datasets"
+                    :folders="folders"
+                    :warning-of="warningOf"
+                    :can-create="collimatoStore.hasPermissionToCreateDataModels"
+                    :can-edit="collimatoStore.hasPermissionToEditDataModels"
+                    :can-delete="collimatoStore.hasPermissionToDeleteDataModels"
+                    @select="switchFile"
+                    @delete="askToDelete"
+                    @new-dataset="openBuilder(null)"
+                    @new-view="openViewBuilder(null)"
+                    @changed="reloadModelsAndFolders"
+                />
 
                 <!-- Main content -->
                 <div class="flex flex-col flex-1 min-w-0 overflow-hidden p-2 gap-2">
@@ -141,6 +44,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                         v-if="selectedFile && selectedFile.builder_model"
                         v-model:open="modelOpen"
                         :file="selectedFile"
+                        :folder-path="selectedFolderPath"
+                        :connection-name="selectedConnectionName"
                         :editable="collimatoStore.hasPermissionToEditDataModels"
                         :model-error="modelErrorOf(selectedFile)"
                         :name-problems="selectedNameProblems"
@@ -283,36 +188,34 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :show="builderOpen"
                 :workspace-id="route.params.workspaceId"
                 :existing-datasets="existingDatasets"
+                :folders="folders"
                 :edit-file="builderEditFile"
                 @close="builderOpen = false"
                 @saved="handleBuilderSaved"
+                @folder-created="loadFolders"
             />
 
             <ViewBuilder
                 :show="viewBuilderOpen"
                 :workspace-id="route.params.workspaceId"
                 :existing-datasets="existingDatasets"
+                :folders="folders"
                 :edit-file="viewBuilderEditFile"
                 @close="viewBuilderOpen = false"
                 @saved="handleBuilderSaved"
+                @folder-created="loadFolders"
             />
         </div>
     </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, nextTick, onMounted, onUnmounted } from "vue";
 import { t } from "@/i18n/index.js";
 import { useRoute } from "vue-router";
 import FileDeleteDialog from "@/components/Collimato/Dialogs/FileDeleteDialog.vue";
 import Table from "@/components/Collimato/ResultTable.vue";
-import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/vue";
-import {
-    DocumentIcon,
-    TrashIcon,
-    CircleStackIcon,
-    ExclamationTriangleIcon,
-} from "@heroicons/vue/24/outline";
+import { DocumentIcon, CircleStackIcon } from "@heroicons/vue/24/outline";
 import { PlusIcon, ChevronRightIcon } from "@heroicons/vue/20/solid";
 import DatasetBuilder from "@/components/Collimato/Builder/DatasetBuilder.vue";
 import ViewBuilder from "@/components/Collimato/Builder/ViewBuilder.vue";
@@ -320,6 +223,8 @@ import ModelSummary from "@/components/Collimato/Builder/ModelSummary.vue";
 import { toTableData } from "@/utils/collimato/tableData.js";
 import { fetchChartData } from "@/utils/collimato/chartData.js";
 import { modelNameProblems, withDatabaseNames } from "@/utils/collimato/modelNames.js";
+import DataModelSidebar from "@/components/Collimato/DataModels/DataModelSidebar.vue";
+import { folderPaths } from "@/utils/collimato/folders.js";
 import { MAX_QUERY_LIMIT } from "@/utils/collimato/chartQuery.js";
 import collimatoService from "@/services/collimatoService.js";
 import { useCollimatoStore } from "@/store/collimato";
@@ -459,6 +364,33 @@ function loadFieldList() {
         .catch((error) => alertStore.showError(extractErrorMessage(error)));
 }
 
+const folders = ref([]);
+const sidebar = ref(null);
+
+// selectedConnectionName names the selected dataset's connection, for people
+// who can edit models and so have the connections loaded.
+const selectedConnectionName = computed(() => {
+    const connectionId = parsedModel(selectedFile.value)?.connection_id;
+    const database = databases.value.find((d) => d.database === connectionId);
+
+    return database?.name ?? "";
+});
+
+const selectedFolderPath = computed(() => {
+    const folderId = parsedModel(selectedFile.value)?.folder_id;
+
+    return folderPaths(folders.value).get(folderId) ?? "";
+});
+
+function loadFolders() {
+    return collimatoService
+        .folders(route.params.workspaceId)
+        .then((response) => {
+            folders.value = response.data || [];
+        })
+        .catch((error) => alertStore.showError(extractErrorMessage(error)));
+}
+
 function loadDatabases() {
     if (!collimatoStore.hasPermissionToEditDataModels) return;
 
@@ -481,16 +413,16 @@ onMounted(() => {
 
     loadFieldList();
     loadDatabases();
+    loadFolders();
 
     collimatoService
         .workspaceFiles(route.params.workspaceId)
-        .then((response) => {
+        .then(async (response) => {
             files.value = response.data;
-            if (files.value.length > 0) {
-                switchFile(files.value[0]);
-            }
-
             loaded.value = true;
+
+            await nextTick();
+            selectFirstFile();
         })
         .catch((error) => {
             loaded.value = true; // never leave the page stuck on the spinner
@@ -539,9 +471,47 @@ function handleBuilderSaved(saved) {
         });
 }
 
+function selectFirstFile() {
+    const first = sidebar.value?.firstFile() ?? files.value[0] ?? null;
+
+    if (first) {
+        switchFile(first);
+    } else {
+        selectedFile.value = null;
+        tableData.value = {};
+    }
+}
+
+function askToDelete(file) {
+    deleteItem.value = file;
+    deleteDialog.value = true;
+}
+
+// reloadModelsAndFolders brings the sidebar up to date after a folder changed
+// or models moved, keeping the same model selected.
+function reloadModelsAndFolders() {
+    loadFolders();
+
+    collimatoService
+        .workspaceFiles(route.params.workspaceId)
+        .then((response) => {
+            files.value = response.data;
+
+            const name = selectedFile.value?.name;
+            const same = files.value.find((file) => file.name === name);
+
+            if (same) selectedFile.value = same;
+        })
+        .catch((error) => alertStore.showError(extractErrorMessage(error)));
+}
+
+// switchFile selects a file, then opens the folders it is in once the sidebar
+// has the latest files, which it gets on the next render.
 function switchFile(file) {
     selectedFile.value = file;
     tableData.value = {};
+
+    nextTick(() => sidebar.value?.reveal(file));
 }
 
 function editSelectedInBuilder() {
@@ -577,15 +547,11 @@ function deleteFile(file) {
             name: file.name,
             filetype: file.type,
         })
-        .then(() => {
+        .then(async () => {
             files.value = files.value.filter((f) => f.name !== file.name);
 
-            if (files.value.length > 0) {
-                switchFile(files.value[0]);
-            } else {
-                selectedFile.value = null;
-                tableData.value = {};
-            }
+            await nextTick();
+            selectFirstFile();
 
             deleteDialog.value = false;
             saving.value = false;

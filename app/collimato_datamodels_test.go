@@ -146,6 +146,12 @@ type fakeDataModelFiles struct {
 	store.CollimatoStore
 	files   map[string]model.CollimatoWorkspaceFile
 	deleted []string
+	folders []model.CollimatoFolder
+
+	// permissions, when set, are the only ones the user has.
+	permissions []string
+
+	changedUnderneath int
 }
 
 func fileKey(name, fileType string) string {
@@ -171,6 +177,10 @@ func (f *fakeDataModelFiles) GetRolesByName([]string, string) ([]model.Collimato
 		model.CollimatoPermissions.PermissionCreateDataModels.Id,
 		model.CollimatoPermissions.PermissionEditDataModels.Id,
 		model.CollimatoPermissions.PermissionDeleteDataModels.Id,
+	}
+
+	if f.permissions != nil {
+		permissions = f.permissions
 	}
 
 	return []model.CollimatoRole{{Name: "workspace_admin", Permissions: permissions}}, nil
@@ -276,7 +286,7 @@ func TestSavingADatasetThatKeptItsOldName(t *testing.T) {
 	changed := storesDataset()
 	changed.Dimensions = append(changed.Dimensions, model.DatasetDimension{Name: "city", SQL: "city", Type: "string"})
 
-	saved, appErr := a.SaveDataset(admin(), "ws1", changed, true)
+	saved, appErr := a.SaveDataset(context.Background(), admin(), "ws1", changed, true)
 	if appErr != nil {
 		t.Fatalf("SaveDataset: %v", appErr)
 	}
@@ -293,7 +303,7 @@ func TestSavingADatasetThatKeptItsOldName(t *testing.T) {
 		t.Error("the hand-written file was changed")
 	}
 
-	if _, appErr := a.SaveDataset(admin(), "ws1", storesDataset(), false); appErr == nil || appErr.Status != http.StatusConflict {
+	if _, appErr := a.SaveDataset(context.Background(), admin(), "ws1", storesDataset(), false); appErr == nil || appErr.Status != http.StatusConflict {
 		t.Errorf("want a new dataset of the same name refused, got %v", appErr)
 	}
 }
@@ -325,4 +335,47 @@ func TestDeletingDataModelsAndTheDatasetsThatUseThem(t *testing.T) {
 
 func (emptyFieldListEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
 	return model.QueryReads{}, nil
+}
+
+func TestSavingATitleAndFolder(t *testing.T) {
+	files := newFakeDataModelFiles()
+	files.folders = []model.CollimatoFolder{{ID: "folder-sales", WorkspaceID: "ws1", Name: "Sales"}}
+	a := dataModelApp(files)
+
+	dataset := storesDataset()
+	dataset.Title = "  Our stores  "
+	dataset.FolderID = "folder-sales"
+
+	if _, appErr := a.SaveDataset(context.Background(), admin(), "ws1", dataset, false); appErr != nil {
+		t.Fatalf("SaveDataset: %v", appErr)
+	}
+
+	var saved model.Dataset
+	savedText := *files.files[fileKey("stores", model.CollimatoFileTypeDataset)].BuilderModel
+
+	if err := json.Unmarshal([]byte(savedText), &saved); err != nil {
+		t.Fatal(err)
+	}
+
+	if saved.Title != "Our stores" || saved.FolderID != "folder-sales" {
+		t.Errorf("want the title without spaces around it and the folder, got %q in %q", saved.Title, saved.FolderID)
+	}
+
+	tooLong := storesDataset()
+	tooLong.Name = "other_stores"
+	tooLong.Title = strings.Repeat("a", maxDataModelTitleLength+1)
+
+	if _, appErr := a.SaveDataset(context.Background(), admin(), "ws1", tooLong, false); appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Errorf("want a title that is too long refused, got %v", appErr)
+	}
+
+	view := model.View{
+		Name:     "store_view",
+		FolderID: "folder-gone",
+		Parts:    []model.ViewPart{{JoinPath: "stores", Includes: []string{"*"}}},
+	}
+
+	if _, appErr := a.SaveView(context.Background(), admin(), "ws1", view, false); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("want a view in a folder the workspace does not have refused, got %v", appErr)
+	}
 }

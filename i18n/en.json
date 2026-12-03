@@ -756,6 +756,10 @@
     "translation": "Managing roles requires a paid plan."
   },
   {
+    "id": "datamodel.changed",
+    "translation": "Someone else changed these data models at the same time. Please try again."
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Two fields in this data model have the same name. Give each field its own name."
   },
@@ -1194,6 +1198,30 @@
   {
     "id": "collimato.forbidden",
     "translation": "You do not have permission to access this workspace."
+  },
+  {
+    "id": "collimato.folder.invalid_name",
+    "translation": "A folder name must be 1 to 100 characters long."
+  },
+  {
+    "id": "collimato.folder.not_found",
+    "translation": "The folder no longer exists. Refresh the page and try again."
+  },
+  {
+    "id": "collimato.folder.name_taken",
+    "translation": "A folder with this name is already there."
+  },
+  {
+    "id": "collimato.folder.not_empty",
+    "translation": "Only an empty folder can be deleted. Move its folders, datasets and views out first."
+  },
+  {
+    "id": "collimato.folder.invalid_parent",
+    "translation": "A folder cannot be moved into itself or into a folder inside it."
+  },
+  {
+    "id": "collimato.folder.failed",
+    "translation": "Failed to save the folders. Please try again."
   },
   {
     "id": "collimato.create_failed",

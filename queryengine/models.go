@@ -13,8 +13,13 @@ type Models struct {
 }
 
 type Dataset struct {
-	Name         string
-	Title        string
+	Name  string
+	Title string
+
+	// Folder is where lists show the dataset, as the application names it,
+	// such as a folder's id. It has no effect on queries.
+	Folder string
+
 	Table        string
 	ConnectionID string
 	Dimensions   []Dimension
@@ -122,9 +127,10 @@ type Join struct {
 }
 
 type View struct {
-	Name  string
-	Title string
-	Parts []ViewPart
+	Name   string
+	Title  string
+	Folder string
+	Parts  []ViewPart
 }
 
 type ViewPart struct {

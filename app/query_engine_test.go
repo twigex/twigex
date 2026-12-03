@@ -385,6 +385,17 @@ func TestEngineAdapterNamesWhyItCannotAnswer(t *testing.T) {
 			wantMessage: "The data model returns has an error. Open it in the data model builder to fix it.",
 		},
 		{
+			name: "a role rule on a dataset the query does not read",
+			query: model.DataQuery{
+				Measures:    []string{"orders.revenue"},
+				RoleFilters: []model.QueryFilter{{Member: "stores.name", Operator: "equals", Values: []string{"North"}}},
+				Limit:       10,
+			},
+			wantID:      queryErrorPermissionCheck,
+			wantStatus:  http.StatusInternalServerError,
+			wantMessage: "Failed to check access to this data. Please try again.",
+		},
+		{
 			name:       "a request that cannot be read",
 			query:      model.DataQuery{Measures: []string{"orders.revenue"}, Order: [][]string{{"orders.revenue"}}, Limit: 10},
 			wantID:     queryErrorInvalidRequest,

@@ -54,6 +54,11 @@ func (a *API) initCollimato() {
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/files/generate", a.generateDatasets).Methods("POST")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/files/build", a.saveDataset).Methods("POST")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/files/build-view", a.saveView).Methods("POST")
+	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/files/move", a.moveDataModels).Methods("POST")
+	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/folders", a.getCollimatoFolders).Methods("GET")
+	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/folders", a.createCollimatoFolder).Methods("POST")
+	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/folders/{folder}", a.updateCollimatoFolder).Methods("PUT")
+	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/folders/{folder}", a.deleteCollimatoFolder).Methods("DELETE")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/roles", a.getWorkspaceRoles).Methods("GET")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/roles/{id}", a.getWorkspaceRole).Methods("GET")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/roles/{id}/update", a.updateWorkspaceRole).Methods("POST")
@@ -889,7 +894,7 @@ func (a *API) saveDataset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file, appErr := a.app.SaveDataset(*user, workspaceID, s.Model, s.Overwrite)
+	file, appErr := a.app.SaveDataset(r.Context(), *user, workspaceID, s.Model, s.Overwrite)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -915,7 +920,7 @@ func (a *API) saveView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file, appErr := a.app.SaveView(*user, workspaceID, s.Model, s.Overwrite)
+	file, appErr := a.app.SaveView(r.Context(), *user, workspaceID, s.Model, s.Overwrite)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -1088,4 +1093,115 @@ func (a *API) getTables(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, tables)
+}
+
+func (a *API) getCollimatoFolders(w http.ResponseWriter, r *http.Request) {
+	workspaceID := mux.Vars(r)["workspace"]
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	folders, appErr := a.app.GetCollimatoFolders(r.Context(), *user, workspaceID)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, folders)
+}
+
+func (a *API) createCollimatoFolder(w http.ResponseWriter, r *http.Request) {
+	workspaceID := mux.Vars(r)["workspace"]
+
+	var s struct {
+		Name     string `json:"name"`
+		ParentID string `json:"parent_id"`
+	}
+	if !decodeBody(w, r, &s) {
+		return
+	}
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	folder, appErr := a.app.CreateCollimatoFolder(r.Context(), *user, workspaceID, s.Name, s.ParentID)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, folder)
+}
+
+func (a *API) updateCollimatoFolder(w http.ResponseWriter, r *http.Request) {
+	workspaceID := mux.Vars(r)["workspace"]
+	folderID := mux.Vars(r)["folder"]
+
+	var patch model.CollimatoFolderPatch
+	if !decodeBody(w, r, &patch) {
+		return
+	}
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	folder, appErr := a.app.UpdateCollimatoFolder(r.Context(), *user, workspaceID, folderID, patch)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, folder)
+}
+
+func (a *API) deleteCollimatoFolder(w http.ResponseWriter, r *http.Request) {
+	workspaceID := mux.Vars(r)["workspace"]
+	folderID := mux.Vars(r)["folder"]
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	if appErr := a.app.DeleteCollimatoFolder(r.Context(), *user, workspaceID, folderID); appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) moveDataModels(w http.ResponseWriter, r *http.Request) {
+	workspaceID := mux.Vars(r)["workspace"]
+
+	var s struct {
+		Files    []model.DataModelRef `json:"files"`
+		FolderID string               `json:"folder_id"`
+	}
+	if !decodeBody(w, r, &s) {
+		return
+	}
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	if appErr := a.app.MoveDataModels(r.Context(), *user, workspaceID, s.Files, s.FolderID); appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }

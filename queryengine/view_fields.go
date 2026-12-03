@@ -23,6 +23,7 @@ func listViewFields(view View, checked checkedModels) SourceFields {
 	viewFields := SourceFields{
 		Name:   view.Name,
 		Title:  titleOrMadeFromName(view.Title, view.Name),
+		Folder: view.Folder,
 		IsView: true,
 	}
 

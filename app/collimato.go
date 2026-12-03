@@ -1644,6 +1644,13 @@ func (a *App) queryAppError(user model.User, workspaceID string, err error) *mod
 
 	var queryError *QueryError
 	if errors.As(err, &queryError) {
+		if queryError.ID == queryErrorPermissionCheck {
+			tlog.Errorw("Refused a query whose role rules limit a dataset it does not read",
+				"workspace_id", workspaceID,
+				"detail", queryError.Detail,
+			)
+		}
+
 		isDatabaseMessage := queryError.ID == ""
 		canReadModels := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionViewDataModels)
 

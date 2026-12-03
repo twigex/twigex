@@ -51,12 +51,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :value="option.value"
                             v-slot="{ active, selected }"
                         >
-                            <li
-                                :class="[
-                                    active ? 'bg-indigo-600 text-white' : 'text-gray-900',
-                                    'relative cursor-default select-none py-2 pl-3 pr-9',
-                                ]"
-                            >
+                            <li :class="optionClass(option, active)">
                                 <slot
                                     name="option"
                                     :option="option"
@@ -72,7 +67,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     >
                                 </slot>
                                 <span
-                                    v-if="selected"
+                                    v-if="selected && !option.action"
                                     :class="[
                                         active ? 'text-white' : 'text-indigo-600',
                                         'absolute inset-y-0 right-0 flex items-center pr-4',
@@ -145,4 +140,18 @@ const selectedOption = computed(() =>
 );
 
 const selectedLabel = computed(() => selectedOption.value?.label ?? props.placeholder);
+
+// An option with action set, such as "New folder…", does something rather
+// than choose a value, so it looks like a link below a line.
+function optionClass(option, active) {
+    if (option.action) {
+        const colors = active ? "bg-indigo-50 text-indigo-700" : "text-indigo-600";
+
+        return `${colors} relative mt-1 cursor-default select-none border-t border-gray-100 py-2 pl-3 pr-9`;
+    }
+
+    const colors = active ? "bg-indigo-600 text-white" : "text-gray-900";
+
+    return `${colors} relative cursor-default select-none py-2 pl-3 pr-9`;
+}
 </script>

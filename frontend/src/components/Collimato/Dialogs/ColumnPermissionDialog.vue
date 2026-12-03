@@ -77,29 +77,43 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 >
                                     {{ t("collimato.roles.column_permission_dialog.data_model") }}
                                 </p>
-                                <button
-                                    v-for="model in filteredModels"
-                                    :key="model.name"
-                                    type="button"
-                                    @click="selectModel(model)"
-                                    class="flex w-full items-center gap-x-2 rounded-md px-3 py-2 text-sm text-left transition-colors"
-                                    :class="
-                                        selectedModel?.name === model.name
-                                            ? 'bg-indigo-50 text-indigo-700'
-                                            : 'text-gray-700 hover:bg-gray-50'
-                                    "
-                                >
-                                    <CircleStackIcon
-                                        class="h-4 w-4 shrink-0 opacity-60"
-                                        aria-hidden="true"
-                                    />
-                                    <span class="flex-1 truncate">{{ model.name }}</span>
-                                    <CheckIcon
-                                        v-if="selectedModel?.name === model.name"
-                                        class="h-4 w-4 shrink-0 text-indigo-600"
-                                        aria-hidden="true"
-                                    />
-                                </button>
+                                <template v-for="group in modelGroups" :key="group.key">
+                                    <p class="px-3 pt-2 pb-0.5 text-xs text-gray-400">
+                                        {{ groupTitle(group) }}
+                                    </p>
+                                    <button
+                                        v-for="model in group.models"
+                                        :key="model.name"
+                                        type="button"
+                                        @click="selectModel(model)"
+                                        class="flex w-full items-center gap-x-2 rounded-md px-3 py-2 text-sm text-left transition-colors"
+                                        :class="
+                                            selectedModel?.name === model.name
+                                                ? 'bg-indigo-50 text-indigo-700'
+                                                : 'text-gray-700 hover:bg-gray-50'
+                                        "
+                                    >
+                                        <CircleStackIcon
+                                            class="h-4 w-4 shrink-0 opacity-60"
+                                            aria-hidden="true"
+                                        />
+                                        <span class="flex min-w-0 flex-1 flex-col">
+                                            <span class="truncate">{{
+                                                model.title || model.name
+                                            }}</span>
+                                            <span
+                                                v-if="showsName(model)"
+                                                class="truncate text-xs text-gray-400"
+                                                >{{ model.name }}</span
+                                            >
+                                        </span>
+                                        <CheckIcon
+                                            v-if="selectedModel?.name === model.name"
+                                            class="h-4 w-4 shrink-0 text-indigo-600"
+                                            aria-hidden="true"
+                                        />
+                                    </button>
+                                </template>
                                 <p
                                     v-if="filteredModels.length === 0"
                                     class="py-6 text-center text-sm text-gray-500"
@@ -176,6 +190,12 @@ import { t } from "@/i18n/index.js";
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from "@headlessui/vue";
 import { CheckIcon, XMarkIcon, MagnifyingGlassIcon } from "@heroicons/vue/20/solid";
 import { CircleStackIcon } from "@heroicons/vue/24/outline";
+import {
+    groupDataModels,
+    groupTitle,
+    modelMatches,
+    showsName,
+} from "@/utils/collimato/modelGroups.js";
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -194,8 +214,9 @@ const filteredModels = computed(() => {
 
     if (!q) return props.dataModels;
 
-    return props.dataModels.filter((m) => m.name.toLowerCase().includes(q));
+    return props.dataModels.filter((m) => modelMatches(m, q));
 });
+const modelGroups = computed(() => groupDataModels(filteredModels.value));
 
 const modelColumns = computed(() => {
     if (!selectedModel.value) return [];

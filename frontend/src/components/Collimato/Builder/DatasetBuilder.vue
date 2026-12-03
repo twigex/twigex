@@ -106,6 +106,15 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     </div>
                                 </div>
 
+                                <TitleAndFolderFields
+                                    v-model:title="datasetTitle"
+                                    v-model:folder="datasetFolder"
+                                    :title-placeholder="datasetName"
+                                    :folders="folders"
+                                    :workspace-id="workspaceId"
+                                    @folder-created="emit('folder-created', $event)"
+                                />
+
                                 <!-- Dimensions -->
                                 <div>
                                     <h3 class="text-sm font-semibold text-gray-900">
@@ -616,6 +625,7 @@ import { XMarkIcon } from "@heroicons/vue/20/solid";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
+import TitleAndFolderFields from "@/components/Collimato/Builder/TitleAndFolderFields.vue";
 import collimatoService from "@/services/collimatoService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
@@ -631,10 +641,11 @@ const props = defineProps({
     workspaceId: { type: String, required: true },
     // Existing datasets available as join targets: { name, model }.
     existingDatasets: { type: Array, default: () => [] },
+    folders: { type: Array, default: () => [] },
     // Existing file to edit (must carry builder_model); null for a new dataset.
     editFile: { type: Object, default: null },
 });
-const emit = defineEmits(["close", "saved"]);
+const emit = defineEmits(["close", "saved", "folder-created"]);
 
 const alertStore = useAlertStore();
 
@@ -663,6 +674,8 @@ const databases = ref([]); // [{ database: connId, name: label, tables: [...] }]
 const connectionId = ref("");
 const tableName = ref("");
 const datasetName = ref("");
+const datasetTitle = ref("");
+const datasetFolder = ref("");
 const columns = ref([]); // [{ name, type, include, primaryKey, public, title }]
 const customDimensions = ref([]); // raw-SQL dimensions [{ name, sql, type, title }]
 const measures = ref([]); // column-based measures (count is implicit)
@@ -824,6 +837,8 @@ function reset() {
     connectionId.value = "";
     tableName.value = "";
     datasetName.value = "";
+    datasetTitle.value = "";
+    datasetFolder.value = "";
     columns.value = [];
     customDimensions.value = [];
     measures.value = [];
@@ -850,10 +865,23 @@ async function initialize() {
     }
 }
 
+// existingFolderId keeps a saved folder only while the workspace has it, so a
+// model in a folder deleted meanwhile is saved without one. With no folders
+// listed, which is also how a failed load looks, the folder is kept.
+function existingFolderId(folderId) {
+    if (!folderId || props.folders.length === 0) return folderId ?? "";
+
+    const found = props.folders.some((folder) => folder.id === folderId);
+
+    return found ? folderId : "";
+}
+
 function hydrateFromModel(model) {
     connectionId.value = model.connection_id;
     tableName.value = model.sql_table;
     datasetName.value = model.name;
+    datasetTitle.value = model.title ?? "";
+    datasetFolder.value = existingFolderId(model.folder_id);
     loadColumnsForTable();
 
     const dims = model.dimensions || [];
@@ -919,6 +947,8 @@ async function save() {
 
     const model = {
         name: datasetName.value,
+        title: datasetTitle.value.trim() || undefined,
+        folder_id: datasetFolder.value || undefined,
         sql_table: tableName.value,
         connection_id: connectionId.value,
         dimensions: [

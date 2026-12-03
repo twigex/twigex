@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -562,6 +563,8 @@ type DataModelFile struct {
 
 type Dataset struct {
 	Name         string             `json:"name"`
+	Title        string             `json:"title,omitempty"`
+	FolderID     string             `json:"folder_id,omitempty"`
 	SqlTable     string             `json:"sql_table"`
 	ConnectionID string             `json:"connection_id"`
 	Dimensions   []DatasetDimension `json:"dimensions"`
@@ -602,8 +605,53 @@ type DatasetJoin struct {
 }
 
 type View struct {
-	Name  string     `json:"name"`
-	Parts []ViewPart `json:"parts"`
+	Name     string     `json:"name"`
+	Title    string     `json:"title,omitempty"`
+	FolderID string     `json:"folder_id,omitempty"`
+	Parts    []ViewPart `json:"parts"`
+}
+
+// CollimatoFolder groups datasets and views in a workspace's lists. Folders
+// nest: ParentID is empty for a folder at the top. They group only; they never
+// grant or limit access.
+type CollimatoFolder struct {
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspace_id"`
+	ParentID    string `json:"parent_id"`
+	Name        string `json:"name"`
+	CreatedBy   string `json:"created_by"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+// ErrCollimatoFolderNameTaken is a folder name its parent already has, as the
+// database compares names.
+var ErrCollimatoFolderNameTaken = errors.New("another folder in this folder has this name")
+
+var ErrCollimatoFolderLoop = errors.New("a folder cannot be moved into itself")
+
+var ErrCollimatoFolderNotEmpty = errors.New("the folder is not empty")
+
+var ErrDataModelChanged = errors.New("the data model changed since it was read")
+
+// BuilderModelChange replaces a saved model's builder model, but only while it
+// is still Old.
+type BuilderModelChange struct {
+	FileID string
+	Old    string
+	New    string
+}
+
+// CollimatoFolderPatch changes a folder's name, its parent, or both. A nil
+// field is left as it is; an empty ParentID moves the folder to the top.
+type CollimatoFolderPatch struct {
+	Name     *string `json:"name"`
+	ParentID *string `json:"parent_id"`
+}
+
+type DataModelRef struct {
+	Name     string `json:"name"`
+	FileType string `json:"filetype"`
 }
 
 type ViewPart struct {

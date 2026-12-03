@@ -28,6 +28,7 @@ const (
 	queryErrorConnectionMissing    = "collimato.query.connection_missing"
 	queryErrorTimeLimit            = "collimato.query.time_limit"
 	queryErrorInvalidRequest       = "collimato.query.invalid_request"
+	queryErrorPermissionCheck      = "collimato.permission_check_failed"
 )
 
 var queryErrorsByCode = map[queryengine.ErrorCode]string{
@@ -45,6 +46,10 @@ var queryErrorsByCode = map[queryengine.ErrorCode]string{
 	queryengine.ErrorDifferentConnections: queryErrorDifferentConnections,
 	queryengine.ErrorViewMixedWithOthers:  queryErrorViewMixed,
 	queryengine.ErrorUnknownDatabaseType:  queryErrorConnectionMissing,
+
+	// The role check limited a dataset the query does not read: the check
+	// and the query disagree, which is Twigex's fault, not the reader's.
+	queryengine.ErrorAccessFilterNotJoined: queryErrorPermissionCheck,
 }
 
 // QueryError is why the engine could not answer a chart.
@@ -86,6 +91,10 @@ func (queryError *QueryError) appError() *model.AppError {
 
 	if queryError.ID == queryErrorTimeLimit {
 		status = http.StatusGatewayTimeout
+	}
+
+	if queryError.ID == queryErrorPermissionCheck {
+		status = http.StatusInternalServerError
 	}
 
 	appError := model.NewAppError(queryError.ID, status)

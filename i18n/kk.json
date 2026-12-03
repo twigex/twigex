@@ -752,6 +752,10 @@
     "translation": "Рөлдерді басқару ақылы жоспарды қажет етеді."
   },
   {
+    "id": "datamodel.changed",
+    "translation": "Басқа біреу осы деректер модельдерін бір мезгілде өзгертті. Қайталап көріңіз."
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Осы деректер моделіндегі екі өрістің атауы бірдей. Әр өріске жеке атау беріңіз."
   },
@@ -1190,6 +1194,30 @@
   {
     "id": "collimato.forbidden",
     "translation": "Бұл жұмыс кеңістігіне кіруге рұқсатыңыз жоқ."
+  },
+  {
+    "id": "collimato.folder.invalid_name",
+    "translation": "Қалта атауы 1-ден 100 таңбаға дейін болуы керек."
+  },
+  {
+    "id": "collimato.folder.not_found",
+    "translation": "Қалта енді жоқ. Бетті жаңартып, қайталап көріңіз."
+  },
+  {
+    "id": "collimato.folder.name_taken",
+    "translation": "Мұндай атаулы қалта онда бар."
+  },
+  {
+    "id": "collimato.folder.not_empty",
+    "translation": "Тек бос қалтаны жоюға болады. Алдымен ондағы қалталарды, деректер жиынтықтарын және көріністерді жылжытыңыз."
+  },
+  {
+    "id": "collimato.folder.invalid_parent",
+    "translation": "Қалтаны өзіне немесе ішіндегі қалтаға жылжытуға болмайды."
+  },
+  {
+    "id": "collimato.folder.failed",
+    "translation": "Қалталарды сақтау мүмкін болмады. Қайталап көріңіз."
   },
   {
     "id": "collimato.create_failed",

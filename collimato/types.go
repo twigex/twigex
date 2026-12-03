@@ -15,6 +15,8 @@ type DatasetFields struct {
 	Title  string `json:"title"`
 	IsView bool   `json:"isView"`
 
+	FolderID string `json:"folderId,omitempty"`
+
 	// JoinGroup is shared by datasets joined to each other, in either
 	// direction. 0 for a dataset without joins, and for a view.
 	JoinGroup int `json:"joinGroup"`

@@ -7,9 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"github.com/twigex/twigex/model"
 )
 
@@ -986,6 +988,11 @@ func (c *collimatoRepository) DeleteWorkspace(workspaceID string) error {
 		return err
 	}
 
+	_, err = tx.Exec("DELETE FROM collimato_folders WHERE workspace_id = ?", workspaceID)
+	if err != nil {
+		return err
+	}
+
 	_, err = tx.Exec("DELETE FROM collimato_workspaces WHERE id = ?", workspaceID)
 	if err != nil {
 		return err
@@ -1345,4 +1352,272 @@ func (c *collimatoRepository) DeleteWorkspaceFile(workspaceID, name, fileType st
 		`DELETE FROM collimato_workspace_files WHERE workspace_id = ? AND file_type = ? AND name = ?`,
 		workspaceID, fileType, name)
 	return err
+}
+
+func (c *collimatoRepository) GetFolders(ctx context.Context, workspaceID string) ([]model.CollimatoFolder, error) {
+	rows, err := c.Db.QueryContext(ctx,
+		`SELECT id, workspace_id, parent_id, name, created_by, created_at, updated_at
+		 FROM collimato_folders WHERE workspace_id = ? ORDER BY name`,
+		workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	folders := make([]model.CollimatoFolder, 0)
+	for rows.Next() {
+		var folder model.CollimatoFolder
+
+		err := rows.Scan(&folder.ID, &folder.WorkspaceID, &folder.ParentID, &folder.Name, &folder.CreatedBy, &folder.CreatedAt, &folder.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+
+		folders = append(folders, folder)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return folders, nil
+}
+
+// CreateFolder adds a folder. It returns sql.ErrNoRows when the parent is not
+// in the workspace, checked while no other change to the workspace's folders
+// runs, so a folder deleted at the same time cannot be its parent.
+func (c *collimatoRepository) CreateFolder(ctx context.Context, folder model.CollimatoFolder) (*model.CollimatoFolder, error) {
+	tx, err := c.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, err
+	}
+
+	defer tx.Rollback()
+
+	if err := lockCollimatoFoldersTx(ctx, tx, folder.WorkspaceID); err != nil {
+		return nil, err
+	}
+
+	if folder.ParentID != "" {
+		var parentID string
+
+		err := tx.QueryRowContext(ctx, "SELECT id FROM collimato_folders WHERE workspace_id = ? AND id = ?",
+			folder.WorkspaceID, folder.ParentID).Scan(&parentID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	now := time.Now().Unix()
+
+	folder.ID = model.NewID()
+	folder.CreatedAt = now
+	folder.UpdatedAt = now
+
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO collimato_folders (id, workspace_id, parent_id, name, created_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		folder.ID, folder.WorkspaceID, folder.ParentID, folder.Name, folder.CreatedBy, folder.CreatedAt, folder.UpdatedAt)
+	if err != nil {
+		return nil, folderNameTaken(err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return &folder, nil
+}
+
+// lockCollimatoFoldersTx holds the workspace's row until tx ends, so changes
+// to one workspace's folders run one at a time.
+func lockCollimatoFoldersTx(ctx context.Context, tx *sql.Tx, workspaceID string) error {
+	var lockedID string
+
+	return tx.QueryRowContext(ctx, "SELECT id FROM collimato_workspaces WHERE id = ? FOR UPDATE", workspaceID).Scan(&lockedID)
+}
+
+// UpdateFolder saves a folder's name and parent. Changes to one workspace's
+// folders run one at a time, so two moves checked at once cannot together
+// put two folders inside each other. It returns sql.ErrNoRows when the folder
+// or its new parent is not in the workspace, and ErrCollimatoFolderLoop when
+// the new parent is the folder or inside it.
+func (c *collimatoRepository) UpdateFolder(ctx context.Context, folder model.CollimatoFolder) error {
+	tx, err := c.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	if err := lockCollimatoFoldersTx(ctx, tx, folder.WorkspaceID); err != nil {
+		return err
+	}
+
+	parents, err := collimatoFolderParentsTx(ctx, tx, folder.WorkspaceID)
+	if err != nil {
+		return err
+	}
+
+	if _, found := parents[folder.ID]; !found {
+		return sql.ErrNoRows
+	}
+
+	if folder.ParentID != "" {
+		if _, found := parents[folder.ParentID]; !found {
+			return sql.ErrNoRows
+		}
+	}
+
+	if folderIsWithin(parents, folder.ParentID, folder.ID) {
+		return model.ErrCollimatoFolderLoop
+	}
+
+	_, err = tx.ExecContext(ctx,
+		`UPDATE collimato_folders SET parent_id = ?, name = ?, updated_at = ?
+		 WHERE workspace_id = ? AND id = ?`,
+		folder.ParentID, folder.Name, time.Now().Unix(), folder.WorkspaceID, folder.ID)
+	if err != nil {
+		return folderNameTaken(err)
+	}
+
+	return tx.Commit()
+}
+
+func collimatoFolderParentsTx(ctx context.Context, tx *sql.Tx, workspaceID string) (map[string]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id, parent_id FROM collimato_folders WHERE workspace_id = ?", workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	parents := make(map[string]string)
+	for rows.Next() {
+		var id, parentID string
+		if err := rows.Scan(&id, &parentID); err != nil {
+			return nil, err
+		}
+
+		parents[id] = parentID
+	}
+
+	return parents, rows.Err()
+}
+
+func folderIsWithin(parents map[string]string, folderID, otherID string) bool {
+	seen := make(map[string]bool)
+
+	for folderID != "" && !seen[folderID] {
+		if folderID == otherID {
+			return true
+		}
+
+		seen[folderID] = true
+		folderID = parents[folderID]
+	}
+
+	return false
+}
+
+// folderNameTaken reports a clash on the folder name key as
+// ErrCollimatoFolderNameTaken. The database's collation decides which names
+// are the same, which can be wider than the application's own check, such
+// as MySQL 8 counting "Cafe" and "Café" as one name.
+func folderNameTaken(err error) error {
+	var mysqlErr *mysql.MySQLError
+
+	if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+		return model.ErrCollimatoFolderNameTaken
+	}
+
+	return err
+}
+
+// DeleteFolder deletes an empty folder. It returns ErrCollimatoFolderNotEmpty
+// when a folder, dataset or view is in it, checked while no other change to
+// the workspace's folders runs.
+func (c *collimatoRepository) DeleteFolder(ctx context.Context, workspaceID, folderID string) error {
+	tx, err := c.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	if err := lockCollimatoFoldersTx(ctx, tx, workspaceID); err != nil {
+		return err
+	}
+
+	var children int
+
+	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM collimato_folders WHERE workspace_id = ? AND parent_id = ?",
+		workspaceID, folderID).Scan(&children)
+	if err != nil {
+		return err
+	}
+
+	// Models are saved as JSON written by Twigex, which puts no space after
+	// the colon, and folder ids are letters and digits only.
+	modelInFolder := `%"folder_id":"` + folderID + `"%`
+
+	var models int
+
+	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM collimato_workspace_files WHERE workspace_id = ? AND builder_model LIKE ?",
+		workspaceID, modelInFolder).Scan(&models)
+	if err != nil {
+		return err
+	}
+
+	if children > 0 || models > 0 {
+		return model.ErrCollimatoFolderNotEmpty
+	}
+
+	_, err = tx.ExecContext(ctx, "DELETE FROM collimato_folders WHERE workspace_id = ? AND id = ?", workspaceID, folderID)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// ChangeBuilderModels replaces saved models' builder models, all or none. It
+// returns ErrDataModelChanged when one is no longer as it was read, so a
+// change made in between is never undone. The texts are compared by their
+// MD5, which compares bytes, where the column's collation would ignore case.
+func (c *collimatoRepository) ChangeBuilderModels(ctx context.Context, workspaceID string, changes []model.BuilderModelChange) error {
+	tx, err := c.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	now := time.Now().Unix()
+
+	for _, change := range changes {
+		if change.New == change.Old {
+			continue
+		}
+
+		result, err := tx.ExecContext(ctx,
+			`UPDATE collimato_workspace_files SET builder_model = ?, updated_at = ?
+			 WHERE workspace_id = ? AND id = ? AND MD5(builder_model) = MD5(?)`,
+			change.New, now, workspaceID, change.FileID, change.Old)
+		if err != nil {
+			return err
+		}
+
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+
+		if changed == 0 {
+			return model.ErrDataModelChanged
+		}
+	}
+
+	return tx.Commit()
 }

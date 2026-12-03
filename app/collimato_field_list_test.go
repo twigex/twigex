@@ -17,6 +17,11 @@ import (
 type fakeFieldListCollimatoStore struct {
 	store.CollimatoStore
 	permissions []string
+	folders     []model.CollimatoFolder
+}
+
+func (f *fakeFieldListCollimatoStore) GetFolders(context.Context, string) ([]model.CollimatoFolder, error) {
+	return f.folders, nil
 }
 
 func (f *fakeFieldListCollimatoStore) GetWorkspaceByID(id string) (*model.CollimatoWorkspace, error) {

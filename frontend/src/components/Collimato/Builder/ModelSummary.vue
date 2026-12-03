@@ -29,7 +29,17 @@ SPDX-License-Identifier: AGPL-3.0-only
                     }}
                 </span>
                 <span class="truncate text-sm font-medium text-gray-900">
-                    {{ model?.name || file.name }}
+                    {{ model?.title || model?.name || file.name }}
+                </span>
+                <span v-if="model?.title" class="truncate text-xs text-gray-400">
+                    {{ model.name }}
+                </span>
+                <span
+                    v-if="folderPath"
+                    class="inline-flex shrink-0 items-center gap-x-1 text-xs text-gray-500"
+                >
+                    <FolderIcon class="h-3.5 w-3.5" aria-hidden="true" />
+                    {{ folderPath }}
                 </span>
             </div>
             <button
@@ -89,6 +99,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <!-- Dataset -->
                 <template v-else-if="!isView">
                     <p class="text-xs text-gray-500">
+                        <template v-if="connectionName">
+                            {{ t("collimato.model_summary.connection") }} ·
+                            <span class="text-gray-700">{{ connectionName }}</span>
+                            <span class="mx-1.5 text-gray-300">|</span>
+                        </template>
                         {{ t("collimato.model_summary.table") }} ·
                         <span class="font-mono text-gray-700">{{ model.sql_table }}</span>
                     </p>
@@ -177,11 +192,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { computed } from "vue";
-import { PencilSquareIcon, ChevronRightIcon } from "@heroicons/vue/20/solid";
+import { PencilSquareIcon, ChevronRightIcon, FolderIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 
 const props = defineProps({
     file: { type: Object, required: true },
+    folderPath: { type: String, default: "" },
+    connectionName: { type: String, default: "" },
     open: { type: Boolean, default: true },
     editable: { type: Boolean, default: true },
     // Why the engine cannot use this model, if it cannot: { message }.

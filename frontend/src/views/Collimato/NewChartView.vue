@@ -312,10 +312,22 @@ onMounted(async () => {
     }
 });
 
-async function loadDataModels() {
-    const response = await collimatoService.fieldList(route.params.workspaceId);
+// Folders only group the data models, so the list is shown without them when
+// they cannot be read.
+function loadFolders() {
+    return collimatoService
+        .folders(route.params.workspaceId)
+        .then((response) => response.data)
+        .catch(() => []);
+}
 
-    dataModels.value = toDataModels(response.data);
+async function loadDataModels() {
+    const [response, folders] = await Promise.all([
+        collimatoService.fieldList(route.params.workspaceId),
+        loadFolders(),
+    ]);
+
+    dataModels.value = toDataModels(response.data, folders);
 
     return true;
 }
