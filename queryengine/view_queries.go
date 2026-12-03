@@ -50,3 +50,17 @@ func viewPartFieldNames(part ViewPart, dataset Dataset) []string {
 
 	return names
 }
+
+// viewPathTo finds the path a view takes to one of the datasets it is built
+// on. A view reaches each dataset by one path only, so there is one answer.
+func viewPathTo(view View, datasetName string) ([]string, bool) {
+	for _, part := range view.Parts {
+		for position, name := range part.Path {
+			if name == datasetName {
+				return part.Path[:position+1], true
+			}
+		}
+	}
+
+	return nil, false
+}

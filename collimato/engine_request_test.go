@@ -35,7 +35,8 @@ func TestEngineRequestConvertsFieldsSortAndLimit(t *testing.T) {
 			{Field: "orders.count", Descending: true},
 			{Field: "orders.country", Descending: false},
 		},
-		RowLimit: 500,
+		RowLimit:      500,
+		AccessFilters: []queryengine.Filter{},
 	}
 
 	if !reflect.DeepEqual(request, want) {

@@ -4,6 +4,7 @@
 package queryengine
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -33,16 +34,16 @@ func TestListFieldsForView(t *testing.T) {
 	sales := listView(t, view, ordersDataset(), storesDataset())
 
 	want := []Field{
-		{Key: "sales.country", Title: "Country", Kind: FieldKindDimension, Type: FieldTypeText},
-		{Key: "sales.stores_id", Title: "Stores ID", Kind: FieldKindDimension, Type: FieldTypeNumber, IsPrimaryKey: true},
-		{Key: "sales.stores_name", Title: "Store", Kind: FieldKindDimension, Type: FieldTypeText},
-		{Key: "sales.stores_is_open", Title: "Stores Is Open", Kind: FieldKindDimension, Type: FieldTypeYesNo},
-		{Key: "sales.profit", Title: "Profit", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum},
-		{Key: "sales.count", Title: "Orders", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount},
-		{Key: "sales.stores_count", Title: "Stores", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount},
+		{Key: "sales.country", Title: "Country", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"orders.country"}},
+		{Key: "sales.stores_id", Title: "Stores ID", Kind: FieldKindDimension, Type: FieldTypeNumber, IsPrimaryKey: true, Sources: []string{"stores.id"}},
+		{Key: "sales.stores_name", Title: "Store", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"stores.name"}},
+		{Key: "sales.stores_is_open", Title: "Stores Is Open", Kind: FieldKindDimension, Type: FieldTypeYesNo, Sources: []string{"stores.is_open"}},
+		{Key: "sales.profit", Title: "Profit", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum, Sources: []string{"orders.profit"}},
+		{Key: "sales.count", Title: "Orders", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"orders.count"}},
+		{Key: "sales.stores_count", Title: "Stores", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"stores.count"}},
 	}
 
-	if !slices.Equal(sales.Fields, want) {
+	if !reflect.DeepEqual(sales.Fields, want) {
 		t.Errorf("want fields\n%v\ngot\n%v", want, sales.Fields)
 	}
 

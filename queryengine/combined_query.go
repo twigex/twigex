@@ -188,7 +188,7 @@ func (builder *queryBuilder) buildCombinedQuery(groupedFields []requestedField, 
 	var values []any
 
 	for position, part := range parts {
-		partLines, err := builder.partLines(part, groupedFields, filters, dates)
+		partLines, partValues, err := builder.partLines(part, groupedFields, dates)
 		if err != nil {
 			return BuiltQuery{}, err
 		}
@@ -196,8 +196,7 @@ func (builder *queryBuilder) buildCombinedQuery(groupedFields []requestedField, 
 		partText := builder.quote(partName(position)) + " AS (\n" + strings.Join(partLines, "\n") + "\n)"
 		partTexts = append(partTexts, partText)
 
-		values = append(values, filters.whereValues...)
-		values = append(values, dates.values...)
+		values = append(values, partValues...)
 	}
 
 	values = append(values, filters.havingValues...)
@@ -306,36 +305,47 @@ func (builder *queryBuilder) combinedFromLines(groupedFields []requestedField, p
 }
 
 // partLines writes one part: its dataset's measures, grouped by the fields
-// shown, over the rows the filters keep.
-func (builder *queryBuilder) partLines(part queryPart, groupedFields []requestedField, filters requestFilters, dates requestedDates) ([]string, error) {
+// shown, over the rows the filters keep. It gives the part's filter values
+// too: each part keeps the access filters on the datasets it reads.
+func (builder *queryBuilder) partLines(part queryPart, groupedFields []requestedField, dates requestedDates) ([]string, []any, error) {
 	plan, err := builder.partPlan(part)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	partBuilder := builder.withPlan(plan)
+
+	filters, err := partBuilder.filterConditions()
+	if err != nil {
+		return nil, nil, err
+	}
 
 	var whereConditions []string
 	whereConditions = append(whereConditions, filters.whereConditions...)
 	whereConditions = append(whereConditions, dates.conditions...)
 
+	var values []any
+	values = append(values, filters.whereValues...)
+	values = append(values, dates.values...)
+
 	if partNeedsDistinctRows(part, plan) {
-		return partBuilder.distinctRowsPartLines(part, groupedFields, whereConditions)
+		lines, err := partBuilder.distinctRowsPartLines(part, groupedFields, whereConditions)
+		return lines, values, err
 	}
 
 	groupedLines, err := partBuilder.selectLines(groupedFields)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	measureLines, err := partBuilder.partMeasureLines(part)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	fromLines, err := plan.fromLines(builder.syntax)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var selectLines []string
@@ -348,7 +358,7 @@ func (builder *queryBuilder) partLines(part queryPart, groupedFields []requested
 	lines = append(lines, whereLine(whereConditions)...)
 	lines = append(lines, groupByLine(len(groupedFields))...)
 
-	return lines, nil
+	return lines, values, nil
 }
 
 // distinctRowsPartLines works out measures over rows the joins repeat:

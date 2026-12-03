@@ -34,6 +34,12 @@ const (
 	ErrorFieldReferenceInSQL  ErrorCode = "field_reference_in_sql"
 	ErrorViewPathsStartApart  ErrorCode = "view_paths_start_apart"
 
+	// ErrorAccessFilterNotJoined: an access filter names a dataset the query
+	// does not read, so it would limit nothing. Access filters never add
+	// joins outside a view, so the application must limit only datasets the
+	// query reads (ReadsOf).
+	ErrorAccessFilterNotJoined ErrorCode = "access_filter_not_joined"
+
 	// ErrorColumnNamesClash: two fields would get the same column name in
 	// the SQL, such as a.b__c and a__b.c, or two long names alike in their
 	// first 63 bytes, where Postgres cuts names off.

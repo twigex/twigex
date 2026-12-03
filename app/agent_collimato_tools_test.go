@@ -409,3 +409,7 @@ func TestQueryResultsShortenLongTextCells(t *testing.T) {
 		t.Errorf("want short cells left alone, got %q", shortQueryCell)
 	}
 }
+
+func (*fakeChartEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
+	return model.QueryReads{}, nil
+}

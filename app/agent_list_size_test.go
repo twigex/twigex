@@ -180,3 +180,7 @@ func TestTablesWithoutASearchAreListedByNameOnly(t *testing.T) {
 		t.Errorf("want all 21 tables, got %d", len(connections[0].Tables))
 	}
 }
+
+func (*manyDatasetsEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
+	return model.QueryReads{}, nil
+}

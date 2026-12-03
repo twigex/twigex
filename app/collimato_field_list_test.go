@@ -217,3 +217,7 @@ func TestTheDatabasesOwnMessageOnlyForDataModelReaders(t *testing.T) {
 		t.Errorf("want the database's message for a data model reader, got %+v", appErr)
 	}
 }
+
+func (fakeFieldListEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
+	return model.QueryReads{}, nil
+}

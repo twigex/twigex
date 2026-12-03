@@ -24,7 +24,7 @@ type requestFilters struct {
 func (builder *queryBuilder) filterConditions() (requestFilters, error) {
 	filters := requestFilters{}
 
-	for _, filter := range builder.request.Filters {
+	for _, filter := range builder.filtersForPlan(builder.plan) {
 		written, err := builder.writeFilter(filter)
 		if err != nil {
 			return requestFilters{}, err

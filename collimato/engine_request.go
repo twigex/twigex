@@ -46,14 +46,20 @@ func EngineRequest(query model.DataQuery) (queryengine.Request, error) {
 		return queryengine.Request{}, err
 	}
 
+	accessFilters, err := engineFilters(query.RoleFilters)
+	if err != nil {
+		return queryengine.Request{}, err
+	}
+
 	request := queryengine.Request{
-		Dimensions: query.Dimensions,
-		Measures:   query.Measures,
-		DateFields: dateFields,
-		Filters:    filters,
-		SortBy:     sortBy,
-		RowLimit:   query.Limit,
-		RowsOnly:   query.Ungrouped,
+		Dimensions:    query.Dimensions,
+		Measures:      query.Measures,
+		DateFields:    dateFields,
+		Filters:       filters,
+		SortBy:        sortBy,
+		RowLimit:      query.Limit,
+		RowsOnly:      query.Ungrouped,
+		AccessFilters: accessFilters,
 	}
 
 	return request, nil

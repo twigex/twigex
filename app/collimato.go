@@ -1634,6 +1634,14 @@ func (a *App) queryData(ctx context.Context, user model.User, workspaceID string
 // database's own message names tables and columns, which are part of the data
 // model, so only people who can read data models get it.
 func (a *App) queryAppError(user model.User, workspaceID string, err error) *model.AppError {
+	if errors.Is(err, errJoinsUncheckedDataset) {
+		tlog.Errorw("Refused a query that joins a dataset the role check did not see",
+			"workspace_id", workspaceID,
+		)
+
+		return model.NewAppError("collimato.permission_check_failed", http.StatusInternalServerError)
+	}
+
 	var queryError *QueryError
 	if errors.As(err, &queryError) {
 		isDatabaseMessage := queryError.ID == ""

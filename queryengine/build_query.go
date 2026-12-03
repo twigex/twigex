@@ -20,6 +20,10 @@ type BuiltQuery struct {
 
 	// DateRanges has the actual start and end of every date field's range.
 	DateRanges []ResolvedDateRange
+
+	// Datasets are the datasets the SQL joins, in every part of a combined
+	// query, so the application can check them against what it allowed.
+	Datasets []string
 }
 
 type Column struct {
@@ -86,6 +90,11 @@ type queryBuilder struct {
 	fieldsByKey     map[string]requestedField
 	firstSourceName string
 
+	// accessOnlyKeys are the fields only access filters name. Outside a view
+	// those that are not measures never choose the joins, so a limit on a
+	// field cannot change what is read.
+	accessOnlyKeys map[string]bool
+
 	// syntax is how the request's database writes SQL, set from the first
 	// dataset the request uses. Every dataset of a query must use the same
 	// connection, which checkPlanDatasets makes sure of.
@@ -143,30 +152,76 @@ func asksForAnyField(request Request) bool {
 
 func newQueryBuilder(models Models, request Request) *queryBuilder {
 	builder := &queryBuilder{
-		models:        models,
-		request:       request,
-		checkedModels: checkModels(models),
-		checkedViews:  make(map[string]bool),
-		fieldsByKey:   make(map[string]requestedField),
+		models:         models,
+		request:        request,
+		checkedModels:  checkModels(models),
+		checkedViews:   make(map[string]bool),
+		fieldsByKey:    make(map[string]requestedField),
+		accessOnlyKeys: make(map[string]bool),
 	}
 
 	return builder
 }
 
+// requestFields is what reading a request's fields finds.
+type requestFields struct {
+	dimensions   []requestedField
+	dates        requestedDates
+	outputFields []requestedField
+	measureParts queryMeasures
+}
+
 func (builder *queryBuilder) build() (BuiltQuery, error) {
-	dimensions, err := builder.readFieldsOfKind(builder.request.Dimensions, FieldKindDimension)
+	read, err := builder.readRequest()
 	if err != nil {
 		return BuiltQuery{}, err
+	}
+
+	var groupedFields []requestedField
+	groupedFields = append(groupedFields, read.dimensions...)
+	groupedFields = append(groupedFields, read.dates.groupedFields...)
+
+	if err := builder.checkAccessFiltersJoined(read.measureParts); err != nil {
+		return BuiltQuery{}, err
+	}
+
+	joined, err := builder.joinedDatasets(read.measureParts)
+	if err != nil {
+		return BuiltQuery{}, err
+	}
+
+	var query BuiltQuery
+
+	if builder.needsCombinedQuery(read.measureParts) {
+		query, err = builder.buildCombinedQuery(groupedFields, read.outputFields, read.dates, read.measureParts.parts)
+	} else {
+		query, err = builder.buildSingleQuery(groupedFields, read.outputFields, read.dates)
+	}
+
+	if err != nil {
+		return BuiltQuery{}, err
+	}
+
+	query.Datasets = joined
+
+	return query, nil
+}
+
+// readRequest reads every field the request names and finds its joins.
+func (builder *queryBuilder) readRequest() (requestFields, error) {
+	dimensions, err := builder.readFieldsOfKind(builder.request.Dimensions, FieldKindDimension)
+	if err != nil {
+		return requestFields{}, err
 	}
 
 	dates, err := builder.findDateFields()
 	if err != nil {
-		return BuiltQuery{}, err
+		return requestFields{}, err
 	}
 
 	measures, err := builder.readFieldsOfKind(builder.request.Measures, FieldKindMeasure)
 	if err != nil {
-		return BuiltQuery{}, err
+		return requestFields{}, err
 	}
 
 	var outputFields []requestedField
@@ -175,38 +230,41 @@ func (builder *queryBuilder) build() (BuiltQuery, error) {
 	outputFields = append(outputFields, measures...)
 
 	if err := checkNoFieldShownTwice(outputFields); err != nil {
-		return BuiltQuery{}, err
+		return requestFields{}, err
 	}
 
 	if err := checkColumnNamesDiffer(outputFields, requestedField.alias); err != nil {
-		return BuiltQuery{}, err
+		return requestFields{}, err
 	}
 
 	if err := builder.readSortAndFilterFields(); err != nil {
-		return BuiltQuery{}, err
+		return requestFields{}, err
+	}
+
+	if err := builder.readAccessFilterFields(); err != nil {
+		return requestFields{}, err
 	}
 
 	measureParts, err := builder.findQueryMeasures()
 	if err != nil {
-		return BuiltQuery{}, err
+		return requestFields{}, err
 	}
 
 	plan, err := builder.planJoins(measureParts.parts)
 	if err != nil {
-		return BuiltQuery{}, err
+		return requestFields{}, err
 	}
 
 	builder.plan = plan
 
-	var groupedFields []requestedField
-	groupedFields = append(groupedFields, dimensions...)
-	groupedFields = append(groupedFields, dates.groupedFields...)
-
-	if builder.needsCombinedQuery(measureParts) {
-		return builder.buildCombinedQuery(groupedFields, outputFields, dates, measureParts.parts)
+	read := requestFields{
+		dimensions:   dimensions,
+		dates:        dates,
+		outputFields: outputFields,
+		measureParts: measureParts,
 	}
 
-	return builder.buildSingleQuery(groupedFields, outputFields, dates)
+	return read, nil
 }
 
 // buildSingleQuery writes one SELECT, which is enough when every measure comes
@@ -311,6 +369,57 @@ func (builder *queryBuilder) readSortAndFilterFields() error {
 	}
 
 	return nil
+}
+
+// readAccessFilterFields reads the fields of the access filters. They are
+// read after the request's own filters, so that a filter the asker sets can
+// never name a dataset under a view.
+func (builder *queryBuilder) readAccessFilterFields() error {
+	for _, key := range filterFieldKeys(builder.request.AccessFilters) {
+		_, isRead := builder.fieldsByKey[key]
+		if isRead {
+			continue
+		}
+
+		field, err := builder.readAccessFilterField(key)
+		if err != nil {
+			return err
+		}
+
+		builder.fieldsByKey[key] = field
+		builder.accessOnlyKeys[key] = true
+	}
+
+	return nil
+}
+
+// readAccessFilterField reads an access filter's field. In a request for a view,
+// the field may belong to a dataset the view is built on, and is then joined
+// along the view's path to that dataset.
+func (builder *queryBuilder) readAccessFilterField(key string) (requestedField, error) {
+	sourceName, fieldName, _ := strings.Cut(key, ".")
+
+	view, isViewRequest := builder.viewsByName[builder.firstSourceName]
+	dataset, isDataset := builder.datasetsByName[sourceName]
+
+	if !isViewRequest || !isDataset {
+		return builder.readField(key)
+	}
+
+	path, found := viewPathTo(view, sourceName)
+	if !found {
+		return requestedField{}, newRequestError(ErrorUnknownField, key)
+	}
+
+	field, found := findDatasetField(dataset, fieldName)
+	if !found {
+		return requestedField{}, newRequestError(ErrorUnknownField, key)
+	}
+
+	field.key = key
+	field.viewPath = path
+
+	return field, nil
 }
 
 // readFieldOnce reads a field the first time the request names it, and gives

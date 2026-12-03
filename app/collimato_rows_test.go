@@ -249,3 +249,7 @@ func TestRowReadErrorsAreFailuresNotRefusals(t *testing.T) {
 		}
 	}
 }
+
+func (*fakeRowsEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
+	return model.QueryReads{}, nil
+}

@@ -599,3 +599,7 @@ func TestGetSystemPermissionsHidesTheGraphWhileTheFlagIsOff(t *testing.T) {
 		}
 	}
 }
+
+func (fakeGraphEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
+	return model.QueryReads{}, nil
+}

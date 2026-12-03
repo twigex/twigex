@@ -259,6 +259,32 @@ type DataQuery struct {
 	// Ungrouped asks for one result row per source row, without adding rows
 	// up. Only Twigex's own row reads set it; see QueryData.
 	Ungrouped bool `json:"ungrouped,omitempty"`
+
+	// Reads is what the query reads, found before it is checked against the
+	// asking user's roles. Nil when the query cannot be answered anyway.
+	Reads *QueryReads `json:"-"`
+
+	// RoleFilters are the row rules of the asking user's roles, added by the
+	// role check. They may name a dataset a view is built on, which the
+	// query's own filters may not.
+	RoleFilters []QueryFilter `json:"-"`
+
+	// RolesChecked is set when the query was checked against enterprise roles.
+	// Such a query must then carry its Reads to run, so a model changed after
+	// the check cannot let it through unchecked.
+	RolesChecked bool `json:"-"`
+}
+
+// QueryReads is what a query reads: the view it asks for, if any; every
+// dataset whose rows it reads, also those it only joins through, or for a
+// view all the datasets the view is built on; and for each field it names,
+// the dataset fields its values come from.
+type QueryReads struct {
+	// View is the view the query asks for, or empty for a query on datasets.
+	View string
+
+	Datasets     []string
+	FieldSources map[string][]string
 }
 
 // CollimatoRowsRequest describes rows to read from a dataset. OrderBy must be

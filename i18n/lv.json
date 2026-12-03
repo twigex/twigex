@@ -1156,6 +1156,10 @@
     "translation": "Neizdevās iegūt darba vides lietotāju. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "collimato.permission_check_failed",
+    "translation": "Neizdevās pārbaudīt piekļuvi šiem datiem. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
     "id": "collimato.roles_failed",
     "translation": "Neizdevās iegūt darba vides lomas. Lūdzu, mēģiniet vēlreiz."
   },

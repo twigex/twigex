@@ -45,6 +45,10 @@ type Field struct {
 	MeasureType string `json:"measureType,omitempty"`
 
 	IsPrimaryKey bool `json:"isPrimaryKey,omitempty"`
+
+	// Sources are the dataset fields the field's values come from, so that a
+	// field hidden in a dataset is hidden in the views and formulas using it.
+	Sources []string `json:"-"`
 }
 
 // HasModelsThatMayComeBack says whether a model is missing from Datasets only

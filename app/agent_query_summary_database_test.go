@@ -45,6 +45,10 @@ func (engine *databaseEngine) Query(ctx context.Context, _ string, query model.D
 		return nil, err
 	}
 
+	if !joinsOnlyCheckedDatasets(builtQuery, query) {
+		return nil, errJoinsUncheckedDataset
+	}
+
 	result, err := queryengine.RunQuery(ctx, engine.database, builtQuery)
 	if err != nil {
 		return nil, err
@@ -53,6 +57,20 @@ func (engine *databaseEngine) Query(ctx context.Context, _ string, query model.D
 	answer := collimato.AnswerFor(result, engine.models)
 
 	return &answer, nil
+}
+
+func (engine *databaseEngine) Reads(_ context.Context, _ string, query model.DataQuery) (model.QueryReads, error) {
+	request, err := collimato.EngineRequest(query)
+	if err != nil {
+		return model.QueryReads{}, err
+	}
+
+	reads, err := queryengine.ReadsOf(engine.models, request)
+	if err != nil {
+		return model.QueryReads{}, err
+	}
+
+	return model.QueryReads{View: reads.View, Datasets: reads.Datasets, FieldSources: reads.FieldSources}, nil
 }
 
 // FieldList is what the engine adapter lists for a workspace.

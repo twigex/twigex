@@ -883,3 +883,7 @@ func TestACutOffSummarySaysWhatItsFiguresCover(t *testing.T) {
 		t.Errorf("want the cut-off explained, got %v: %q", result["maybe_more"], about)
 	}
 }
+
+func (*fakeAnswerEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
+	return model.QueryReads{}, nil
+}
