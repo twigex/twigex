@@ -49,6 +49,7 @@ func FieldListFor(models queryengine.Models, engineFieldList queryengine.FieldLi
 				Type:         builderFieldTypes[engineField.Type],
 				MeasureType:  builderMeasureTypes[engineField.MeasureType],
 				IsPrimaryKey: engineField.IsPrimaryKey,
+				Sources:      engineField.Sources,
 			}
 
 			datasetFields.Fields = append(datasetFields.Fields, field)

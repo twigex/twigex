@@ -37,6 +37,10 @@ type Field struct {
 	MeasureType MeasureType
 
 	IsPrimaryKey bool
+
+	// Sources are the dataset fields the field's values come from: itself,
+	// the dataset field a view shows, and the measures a formula uses.
+	Sources []string
 }
 
 // ListFields lists the fields of every dataset and view. A dataset or view
@@ -61,7 +65,59 @@ func ListFields(models Models) FieldList {
 		list.Sources = append(list.Sources, viewFields)
 	}
 
+	addFieldSources(models, list)
+
 	return list
+}
+
+// addFieldSources fills in where each listed field's values come from. A
+// formula whose measures cannot be found lists only itself; it cannot be
+// asked for either.
+func addFieldSources(models Models, list FieldList) {
+	builder := newQueryBuilder(models, Request{})
+
+	for _, source := range list.Sources {
+		for position, listed := range source.Fields {
+			field, found := builder.listedField(source, listed.Key)
+			if !found {
+				continue
+			}
+
+			sources, err := builder.fieldSources(field, make(map[string]bool))
+			if err != nil {
+				sources = []string{field.dataset.Name + "." + field.nameInDataset()}
+			}
+
+			source.Fields[position].Sources = sources
+		}
+	}
+}
+
+// listedField finds the field a field list shows under a key.
+func (builder *queryBuilder) listedField(source SourceFields, key string) (requestedField, bool) {
+	_, shownName, _ := strings.Cut(key, ".")
+
+	if !source.IsView {
+		dataset := builder.datasetsByName[source.Name]
+
+		field, found := findDatasetField(dataset, shownName)
+		field.key = key
+
+		return field, found
+	}
+
+	view := builder.viewsByName[source.Name]
+
+	viewSource, found := findViewFieldSource(view, shownName, builder.datasetsByName)
+	if !found {
+		return requestedField{}, false
+	}
+
+	field, found := findDatasetField(viewSource.dataset, viewSource.fieldName)
+	field.key = key
+	field.viewPath = viewSource.path
+
+	return field, found
 }
 
 func listDatasetFields(dataset Dataset, datasetErrors []ModelError) SourceFields {

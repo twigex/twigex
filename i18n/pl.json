@@ -1156,6 +1156,10 @@
     "translation": "Nie udało się pobrać użytkownika obszaru roboczego. Spróbuj ponownie."
   },
   {
+    "id": "collimato.permission_check_failed",
+    "translation": "Nie udało się sprawdzić dostępu do tych danych. Spróbuj ponownie."
+  },
+  {
     "id": "collimato.roles_failed",
     "translation": "Nie udało się pobrać ról obszaru roboczego. Spróbuj ponownie."
   },

@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -21,6 +22,10 @@ type QueryEngine interface {
 	FieldList(ctx context.Context, workspaceID string) (*collimato.FieldList, error)
 	SQL(ctx context.Context, workspaceID string, query model.DataQuery) (string, error)
 	Query(ctx context.Context, workspaceID string, query model.DataQuery) (*collimato.Answer, error)
+
+	// Reads finds what a query reads, for the role check. A query the engine
+	// cannot answer gives a QueryError, as Query would.
+	Reads(ctx context.Context, workspaceID string, query model.DataQuery) (model.QueryReads, error)
 }
 
 // engineAdapter answers with the query engine. It reads the workspace's
@@ -151,6 +156,31 @@ func (engine *engineAdapter) Query(ctx context.Context, workspaceID string, quer
 	return &answer, nil
 }
 
+func (engine *engineAdapter) Reads(_ context.Context, workspaceID string, query model.DataQuery) (model.QueryReads, error) {
+	workspace, err := engine.readWorkspace(workspaceID)
+	if err != nil {
+		return model.QueryReads{}, err
+	}
+
+	request, err := collimato.EngineRequest(query)
+	if err != nil {
+		return model.QueryReads{}, newQueryError(queryErrorInvalidRequest, err.Error())
+	}
+
+	engineReads, err := queryengine.ReadsOf(workspace.models, request)
+	if err != nil {
+		return model.QueryReads{}, workspace.requestError(err)
+	}
+
+	reads := model.QueryReads{
+		View:         engineReads.View,
+		Datasets:     engineReads.Datasets,
+		FieldSources: engineReads.FieldSources,
+	}
+
+	return reads, nil
+}
+
 // buildQuery turns a chart's request into SQL. A request the engine cannot
 // answer gives a QueryError saying why.
 func (workspace engineWorkspace) buildQuery(query model.DataQuery) (queryengine.BuiltQuery, error) {
@@ -164,7 +194,34 @@ func (workspace engineWorkspace) buildQuery(query model.DataQuery) (queryengine.
 		return queryengine.BuiltQuery{}, workspace.requestError(err)
 	}
 
+	if !joinsOnlyCheckedDatasets(builtQuery, query) {
+		return queryengine.BuiltQuery{}, errJoinsUncheckedDataset
+	}
+
 	return builtQuery, nil
+}
+
+// errJoinsUncheckedDataset stops SQL that joins a dataset the role check did
+// not see, as when a model changed between the check and the query.
+var errJoinsUncheckedDataset = errors.New("the query joins a dataset the role check did not see")
+
+// joinsOnlyCheckedDatasets reports whether the SQL joins only datasets the
+// role check saw. A query with no enterprise roles to check has nothing to
+// compare. One checked against roles without reads was one the engine could
+// not answer at the time; if it builds now, its model changed since, and it
+// was not checked as it now runs.
+func joinsOnlyCheckedDatasets(builtQuery queryengine.BuiltQuery, query model.DataQuery) bool {
+	if query.Reads == nil {
+		return !query.RolesChecked
+	}
+
+	for _, name := range builtQuery.Datasets {
+		if !slices.Contains(query.Reads.Datasets, name) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (workspace engineWorkspace) connection(connectionID string) (model.Connection, bool) {

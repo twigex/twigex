@@ -93,11 +93,11 @@ func TestFieldListForDataset(t *testing.T) {
 	}
 
 	want := []Field{
-		{Key: "orders.id", Title: "ID", FullTitle: "Orders ID", Kind: "dimension", Type: "number", IsPrimaryKey: true},
-		{Key: "orders.ordered_at", Title: "Order date", FullTitle: "Orders Order date", Kind: "dimension", Type: "time"},
-		{Key: "orders.country", Title: "Country", FullTitle: "Orders Country", Kind: "dimension", Type: "string"},
-		{Key: "orders.count", Title: "Orders", FullTitle: "Orders Orders", Kind: "measure", Type: "number", MeasureType: "count"},
-		{Key: "orders.revenue", Title: "Revenue", FullTitle: "Orders Revenue", Kind: "measure", Type: "number", MeasureType: "sum"},
+		{Key: "orders.id", Title: "ID", FullTitle: "Orders ID", Kind: "dimension", Type: "number", IsPrimaryKey: true, Sources: []string{"orders.id"}},
+		{Key: "orders.ordered_at", Title: "Order date", FullTitle: "Orders Order date", Kind: "dimension", Type: "time", Sources: []string{"orders.ordered_at"}},
+		{Key: "orders.country", Title: "Country", FullTitle: "Orders Country", Kind: "dimension", Type: "string", Sources: []string{"orders.country"}},
+		{Key: "orders.count", Title: "Orders", FullTitle: "Orders Orders", Kind: "measure", Type: "number", MeasureType: "count", Sources: []string{"orders.count"}},
+		{Key: "orders.revenue", Title: "Revenue", FullTitle: "Orders Revenue", Kind: "measure", Type: "number", MeasureType: "sum", Sources: []string{"orders.revenue"}},
 	}
 
 	if !reflect.DeepEqual(orders.Fields, want) {

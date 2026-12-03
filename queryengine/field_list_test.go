@@ -4,6 +4,7 @@
 package queryengine
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -86,13 +87,13 @@ func TestListFieldsForDataset(t *testing.T) {
 	orders := findDataset(t, list, "orders")
 
 	want := []Field{
-		{Key: "orders.ordered_at", Title: "Order date", Kind: FieldKindDimension, Type: FieldTypeTime},
-		{Key: "orders.country", Title: "Country", Kind: FieldKindDimension, Type: FieldTypeText},
-		{Key: "orders.count", Title: "Orders", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount},
-		{Key: "orders.profit", Title: "Profit", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum},
+		{Key: "orders.ordered_at", Title: "Order date", Kind: FieldKindDimension, Type: FieldTypeTime, Sources: []string{"orders.ordered_at"}},
+		{Key: "orders.country", Title: "Country", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"orders.country"}},
+		{Key: "orders.count", Title: "Orders", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"orders.count"}},
+		{Key: "orders.profit", Title: "Profit", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum, Sources: []string{"orders.profit"}},
 	}
 
-	if !slices.Equal(orders.Fields, want) {
+	if !reflect.DeepEqual(orders.Fields, want) {
 		t.Errorf("want fields %v, got %v", want, orders.Fields)
 	}
 

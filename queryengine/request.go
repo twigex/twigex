@@ -13,6 +13,11 @@ type Request struct {
 	SortBy     []SortField
 	RowLimit   int
 
+	// AccessFilters limit what the asker may see. The application sets them,
+	// never the asker. Unlike Filters, they may name a dataset a view is
+	// built on, so that a limit on the dataset also limits the view.
+	AccessFilters []Filter
+
 	// RowsOnly returns one row per database row, without adding rows up.
 	// Only dimensions can be asked for.
 	RowsOnly bool

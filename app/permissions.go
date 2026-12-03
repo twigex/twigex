@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -108,12 +109,53 @@ func (a *App) CollimatoHasPermissionToFields(user model.User, workspaceID string
 		return true, nil
 	}
 
-	ok, err := a.CollimatoRoles.HasPermissionToFields(workspaceRoles, query)
+	return a.checkQueryWithRoles(workspaceID, workspaceRoles, query)
+}
+
+// checkQueryWithRoles finds what the query reads and checks it against the
+// roles. Rules on fields never change the joins, which the engine plans from
+// the asker's own fields, so what is checked is what the query reads. A rule
+// on a measure needs that measure worked out and can take joins of its own;
+// the adapter refuses SQL that then joins a dataset the check did not see.
+func (a *App) checkQueryWithRoles(workspaceID string, roles []model.CollimatoRole, query *model.DataQuery) (bool, *model.AppError) {
+	reads, appErr := a.queryReads(workspaceID, *query)
+	if appErr != nil {
+		return false, appErr
+	}
+
+	query.Reads = reads
+	query.RolesChecked = true
+
+	ok, err := a.CollimatoRoles.HasPermissionToFields(roles, query)
 	if err != nil {
 		return false, model.NewAppError("collimato.permission_denied", http.StatusForbidden)
 	}
 
 	return ok, nil
+}
+
+// queryReads finds what a query reads, so the role check sees the datasets
+// under a view and those a join passes through. A query the engine cannot
+// answer gets none, as it fails the same way when it runs. Any other failure
+// stops the check, because without the reads a dataset's rules would not
+// reach a view.
+func (a *App) queryReads(workspaceID string, query model.DataQuery) (*model.QueryReads, *model.AppError) {
+	reads, err := a.QueryEngine.Reads(context.Background(), workspaceID, query)
+	if err == nil {
+		return &reads, nil
+	}
+
+	var queryError *QueryError
+	if errors.As(err, &queryError) && queryError.ID != "" {
+		return nil, nil
+	}
+
+	tlog.Errorw("Failed to find what a query reads",
+		"workspace_id", workspaceID,
+		"error", err,
+	)
+
+	return nil, model.NewAppError("collimato.permission_check_failed", http.StatusInternalServerError)
 }
 
 // rolesCarryDataSecurity reports whether any role holds row or column rules.

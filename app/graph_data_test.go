@@ -759,3 +759,7 @@ func TestAKeyWithManyNamesStillFillsThePage(t *testing.T) {
 		t.Errorf("want all 60 zones once and in order, got %d: %v", len(ids), ids)
 	}
 }
+
+func (*fakeTableEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
+	return model.QueryReads{}, nil
+}

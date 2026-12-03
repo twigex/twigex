@@ -322,3 +322,7 @@ func TestDeletingDataModelsAndTheDatasetsThatUseThem(t *testing.T) {
 		t.Errorf("want only legacy.yml deleted, got %v", files.deleted)
 	}
 }
+
+func (emptyFieldListEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
+	return model.QueryReads{}, nil
+}

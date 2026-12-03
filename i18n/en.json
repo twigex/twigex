@@ -1160,6 +1160,10 @@
     "translation": "Failed to retrieve workspace user. Please try again."
   },
   {
+    "id": "collimato.permission_check_failed",
+    "translation": "Failed to check access to this data. Please try again."
+  },
+  {
     "id": "collimato.roles_failed",
     "translation": "Failed to retrieve workspace roles. Please try again."
   },
