@@ -215,6 +215,21 @@ func TestTheCatalogNamesEveryTableAsTheProjectDoes(t *testing.T) {
 			t.Errorf("want %s in the Chat group, got %q", tableName, byName[tableName].group)
 		}
 	}
+
+	files := allowed["files"]
+	for _, private := range []string{"name", "displayname", "lock_owner"} {
+		if slices.Contains(files, private) {
+			t.Errorf("want files without %s, got %v", private, files)
+		}
+	}
+
+	if !slices.Contains(files, "size") || byName["files"].group != "Files" {
+		t.Errorf("want files with their size in the Files group, got %v in %q", files, byName["files"].group)
+	}
+
+	if _, found := allowed["storages"]; found {
+		t.Error("want the drives' settings left out")
+	}
 }
 
 func TestLongProjectNamesAreShortenedForTitlesAndFolders(t *testing.T) {

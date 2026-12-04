@@ -180,6 +180,29 @@ var chatTables = []twigexDataTable{
 	},
 }
 
+// filesTables are files and folders: who owns them, where, how big, what
+// kind and when. Never their names, which can be private, nor locks; the
+// drives' own settings hold credentials and stay out. Times are Unix seconds.
+var filesTables = []twigexDataTable{
+	{
+		name:  "files",
+		title: "Files and folders",
+		group: "Files",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "owner", title: "Owner", builderType: builderText, pointsTo: "users"},
+			{name: "parent", title: "Folder", builderType: builderText, pointsTo: "files"},
+			{name: "storage", title: "Drive", builderType: builderText},
+			{name: "is_folder", title: "Is folder", builderType: builderYesNo},
+			{name: "type", title: "Type", builderType: builderText},
+			{name: "size", title: "Size (bytes)", builderType: builderNumber},
+			{name: "created_at", title: "Created at (Unix s)", builderType: builderNumber},
+			{name: "modified_at", title: "Modified at (Unix s)", builderType: builderNumber},
+			{name: "deleted_at", title: "In trash since (Unix s, 0 if not)", builderType: builderNumber},
+		},
+	},
+}
+
 // customColumnTypes are the custom columns that hold plain values. Calculated
 // and file columns do not, and a link column's links are in its own table.
 var customColumnTypes = map[string]string{
@@ -249,6 +272,7 @@ func twigexDataCatalog(catalog *model.ProjectCatalog) []twigexDataTable {
 
 	tables = append(tables, activityTables...)
 	tables = append(tables, chatTables...)
+	tables = append(tables, filesTables...)
 	tables = append(tables, peopleTables...)
 
 	return tables
