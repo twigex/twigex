@@ -5,8 +5,6 @@ package sqlstore
 
 import (
 	"context"
-	"database/sql"
-	"time"
 
 	"github.com/twigex/twigex/model"
 )
@@ -141,36 +139,4 @@ func (c *collimatoRepository) catalogRelationships(ctx context.Context) ([]model
 	}
 
 	return relationships, rows.Err()
-}
-
-func (c *collimatoRepository) HasTwigexDataGrant(ctx context.Context, workspaceID string) (bool, error) {
-	var found string
-
-	err := c.Db.QueryRowContext(ctx, "SELECT workspace_id FROM collimato_twigex_data_grants WHERE workspace_id = ?", workspaceID).Scan(&found)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
-
-	if err != nil {
-		return false, err
-	}
-
-	return true, nil
-}
-
-func (c *collimatoRepository) SetTwigexDataGrant(ctx context.Context, workspaceID, userID string, granted bool) error {
-	if !granted {
-		_, err := c.Db.ExecContext(ctx, "DELETE FROM collimato_twigex_data_grants WHERE workspace_id = ?", workspaceID)
-
-		return err
-	}
-
-	now := time.Now().Unix()
-
-	_, err := c.Db.ExecContext(ctx, `
-		INSERT INTO collimato_twigex_data_grants (workspace_id, granted_by, granted_at) VALUES (?, ?, ?)
-		ON DUPLICATE KEY UPDATE granted_by = ?, granted_at = ?`,
-		workspaceID, userID, now, userID, now)
-
-	return err
 }

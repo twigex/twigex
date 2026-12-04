@@ -14,7 +14,6 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/twigex/twigex/collimato"
-	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/queryengine"
 	"github.com/twigex/twigex/tlog"
@@ -25,14 +24,6 @@ type twigexDataTable struct {
 	name  string
 	title string
 	group string
-
-	// projectID is the project the table belongs to, or empty for the
-	// tables of people.
-	projectID string
-
-	// taskTableID is the task table whose rows the table describes: itself,
-	// or the one its statuses, options or links belong to.
-	taskTableID string
 
 	columns []twigexDataColumn
 }
@@ -196,15 +187,13 @@ func twigexDataCatalog(catalog *model.ProjectCatalog) []twigexDataTable {
 
 func projectDataTable(table model.CatalogTable, projectTitle string, tablesByID map[string]model.CatalogTable, fieldsByTable map[string][]model.CatalogField, fieldOfTable map[string]model.CatalogRelationship) (twigexDataTable, bool) {
 	dataTable := twigexDataTable{
-		name:      table.Name,
-		group:     projectTitle,
-		projectID: table.ProjectID,
+		name:  table.Name,
+		group: projectTitle,
 	}
 
 	isTaskTable := !table.Linked && !table.SingleSelect
 	if isTaskTable {
 		dataTable.title = tableTitle(table)
-		dataTable.taskTableID = table.ID
 		dataTable.columns = append(dataTable.columns, taskColumns...)
 
 		for _, field := range fieldsByTable[table.ID] {
@@ -238,8 +227,6 @@ func projectDataTable(table model.CatalogTable, projectTitle string, tablesByID 
 	if !taskTableLive {
 		return twigexDataTable{}, false
 	}
-
-	dataTable.taskTableID = taskTable.ID
 
 	what := "Status"
 	if forColumn {
@@ -410,14 +397,10 @@ func twigexDataAllowedTables(tables []twigexDataTable) queryengine.AllowedTables
 	return allowed
 }
 
-// twigexDataTablesFor lists the tables of Twigex data a person may make
-// datasets from in a BI workspace. Making them is sharing the data with the
-// workspace, so it is the project admins' decision, or a system admin's, who
-// may also let a workspace model any project. Tables limited to each
-// person's own tasks only in such a workspace: a dataset would show everyone's.
-// A table a dataset of the workspace already reads was shared with it, so
-// anyone who may make data models there may use it too.
-func (a *App) twigexDataTablesFor(ctx context.Context, user model.User, workspaceID string) ([]twigexDataTable, *model.AppError) {
+// twigexDataTables lists every table of Twigex data. Anyone whose workspace
+// role may build data models may use all of it; the workspace's roles decide
+// who sees each dataset.
+func (a *App) twigexDataTables(ctx context.Context, workspaceID string) ([]twigexDataTable, *model.AppError) {
 	if !a.twigexDataEnabled() {
 		return nil, nil
 	}
@@ -431,165 +414,7 @@ func (a *App) twigexDataTablesFor(ctx context.Context, user model.User, workspac
 		return nil, model.NewAppError("collimato.twigex_data_failed", http.StatusInternalServerError)
 	}
 
-	granted, err := a.hasTwigexDataGrant(ctx, workspaceID)
-	if err != nil {
-		tlog.Errorw("Failed to read the workspace's Twigex data grant",
-			"workspace_id", workspaceID,
-			"error", err,
-		)
-		return nil, model.NewAppError("collimato.twigex_data_failed", http.StatusInternalServerError)
-	}
-
-	if granted {
-		return tables, nil
-	}
-
-	sharedHere, appErr := a.twigexTablesUsedIn(workspaceID)
-	if appErr != nil {
-		return nil, appErr
-	}
-
-	isSystemAdmin := user.Role == model.SystemAdminRoleId
-	mayShare := make(map[string]bool)
-	ownTasksOnly := make(map[string]map[string]bool)
-
-	var pickable []twigexDataTable
-
-	for _, table := range tables {
-		if table.projectID == "" || sharedHere[table.name] {
-			pickable = append(pickable, table)
-
-			continue
-		}
-
-		allowed, checked := mayShare[table.projectID]
-		if !checked {
-			allowed = isSystemAdmin || a.holdsProjectWorkspaceAdmin(user, table.projectID)
-			mayShare[table.projectID] = allowed
-		}
-
-		if !allowed {
-			continue
-		}
-
-		if _, read := ownTasksOnly[table.projectID]; !read {
-			ownTasksOnly[table.projectID] = a.ownTasksOnlyTables(table.projectID, tables)
-		}
-
-		limited := ownTasksOnly[table.projectID]
-		if limited["*"] || limited[table.taskTableID] {
-			continue
-		}
-
-		pickable = append(pickable, table)
-	}
-
-	return pickable, nil
-}
-
-func (a *App) twigexTablesUsedIn(workspaceID string) (map[string]bool, *model.AppError) {
-	files, err := a.Store.Collimato.GetWorkspaceFiles(workspaceID, model.CollimatoFileTypeDataset)
-	if err != nil {
-		tlog.Errorw("Failed to read the workspace's datasets",
-			"workspace_id", workspaceID,
-			"error", err,
-		)
-		return nil, model.NewAppError("datamodel.file_read_failed", http.StatusInternalServerError)
-	}
-
-	used := make(map[string]bool)
-
-	for _, file := range files {
-		if file.BuilderModel == nil {
-			continue
-		}
-
-		var dataset model.Dataset
-		if err := json.Unmarshal([]byte(*file.BuilderModel), &dataset); err != nil {
-			continue
-		}
-
-		if dataset.ConnectionID == model.TwigexDataConnectionID {
-			used[dataset.SqlTable] = true
-		}
-	}
-
-	return used, nil
-}
-
-// ownTasksOnlyTables finds the task tables some role of a project sees only
-// its own tasks of, by id, or "*" when a role sees only its own tasks
-// everywhere.
-func (a *App) ownTasksOnlyTables(projectID string, tables []twigexDataTable) map[string]bool {
-	limited := make(map[string]bool)
-
-	roles, err := a.Store.Workspace.GetRoles(projectID)
-	if err != nil {
-		tlog.Errorw("Failed to read the project's roles",
-			"workspace_id", projectID,
-			"error", err,
-		)
-
-		// Unknown roles might limit any table, so none is offered.
-		limited["*"] = true
-
-		return limited
-	}
-
-	for _, role := range roles {
-		input, err := a.roleAccessInput(projectID, role)
-		if err != nil {
-			tlog.Errorw("Failed to read the project role's table permissions",
-				"workspace_id", projectID,
-				"role_id", role.ID,
-				"error", err,
-			)
-
-			limited["*"] = true
-
-			return limited
-		}
-
-		access := a.resolveAccess(input)
-
-		if access.AssignedOnlyAll() {
-			limited["*"] = true
-
-			return limited
-		}
-
-		for _, table := range tables {
-			if table.projectID == projectID && access.AssignedOnly(table.taskTableID) {
-				limited[table.taskTableID] = true
-			}
-		}
-	}
-
-	return limited
-}
-
-func (a *App) roleAccessInput(projectID string, role model.ProjectWorkspaceRole) (interfaces.AccessInput, error) {
-	input := interfaces.AccessInput{Roles: []model.ProjectWorkspaceRole{role}}
-
-	if !role.PerTableMode {
-		return input, nil
-	}
-
-	permissions, err := a.Store.Workspace.GetTablePermissionsForRoles([]string{role.ID}, projectID)
-	if err != nil {
-		return interfaces.AccessInput{}, err
-	}
-
-	input.TablePerms = permissions
-
-	return input, nil
-}
-
-func (a *App) hasTwigexDataGrant(ctx context.Context, workspaceID string) (bool, error) {
-	ctx, cancel := a.dbCtx(ctx)
-	defer cancel()
-
-	return a.Store.Collimato.HasTwigexDataGrant(ctx, workspaceID)
+	return tables, nil
 }
 
 // twigexDataSettings reaches Twigex's own database the way the server does,
@@ -663,33 +488,16 @@ func (data appTwigexData) allowedTables(ctx context.Context) (queryengine.Allowe
 	return twigexDataAllowedTables(tables), nil
 }
 
-// checkTwigexDataset refuses a dataset on Twigex data whose table the person
-// may not share, or that reads what Twigex data does not allow.
-func (a *App) checkTwigexDataset(ctx context.Context, user model.User, workspaceID string, dataset model.Dataset) *model.AppError {
+// checkTwigexDataset refuses a dataset on Twigex data that reads what Twigex
+// data does not allow.
+func (a *App) checkTwigexDataset(ctx context.Context, workspaceID string, dataset model.Dataset) *model.AppError {
 	if !a.twigexDataEnabled() {
 		return model.NewAppError("collimato.twigex_data.disabled", http.StatusBadRequest)
 	}
 
-	pickable, appErr := a.twigexDataTablesFor(ctx, user, workspaceID)
+	tables, appErr := a.twigexDataTables(ctx, workspaceID)
 	if appErr != nil {
 		return appErr
-	}
-
-	mayPick := slices.ContainsFunc(pickable, func(table twigexDataTable) bool {
-		return table.name == dataset.SqlTable
-	})
-
-	if !mayPick {
-		return model.NewAppError("collimato.twigex_data.forbidden", http.StatusForbidden)
-	}
-
-	tables, err := a.readTwigexDataCatalog(ctx)
-	if err != nil {
-		tlog.Errorw("Failed to read the projects for Twigex data",
-			"workspace_id", workspaceID,
-			"error", err,
-		)
-		return model.NewAppError("collimato.twigex_data_failed", http.StatusInternalServerError)
 	}
 
 	refused := twigexDatasetRefusals(dataset, tables)
@@ -742,8 +550,8 @@ func twigexDatasetRefusals(dataset model.Dataset, tables []twigexDataTable) []st
 	return refused
 }
 
-// generateTwigexDatasets makes a dataset for each chosen table of Twigex data
-// the person may share: every column, titled as the project names it, in a
+// generateTwigexDatasets makes a dataset for each chosen table of Twigex
+// data: every column, titled as the project names it, in a
 // folder named after the project. tablesValue holds the chosen tables'
 // names as keys; their columns come from the catalog, never from the request.
 func (a *App) generateTwigexDatasets(ctx context.Context, user model.User, workspaceID string, tablesValue any, result *model.GenerateModelsResult) *model.AppError {
@@ -756,14 +564,14 @@ func (a *App) generateTwigexDatasets(ctx context.Context, user model.User, works
 		return model.NewAppError("datamodel.invalid_model", http.StatusBadRequest)
 	}
 
-	pickable, appErr := a.twigexDataTablesFor(ctx, user, workspaceID)
+	tables, appErr := a.twigexDataTables(ctx, workspaceID)
 	if appErr != nil {
 		return appErr
 	}
 
 	folders := make(map[string]string)
 
-	for _, table := range pickable {
+	for _, table := range tables {
 		if _, wanted := chosen[table.name]; !wanted {
 			continue
 		}
@@ -781,11 +589,11 @@ func (a *App) generateTwigexDatasets(ctx context.Context, user model.User, works
 	}
 
 	for name := range chosen {
-		isPickable := slices.ContainsFunc(pickable, func(table twigexDataTable) bool {
+		isKnown := slices.ContainsFunc(tables, func(table twigexDataTable) bool {
 			return table.name == name
 		})
 
-		if !isPickable {
+		if !isKnown {
 			result.Skipped = append(result.Skipped, name)
 		}
 	}
@@ -907,7 +715,7 @@ func (a *App) folderForGroup(ctx context.Context, user model.User, workspaceID, 
 	return created.ID, nil
 }
 
-func (a *App) GetTwigexDataAccess(ctx context.Context, user model.User, workspaceID string) (*model.TwigexDataAccess, *model.AppError) {
+func (a *App) GetTwigexDataAccess(user model.User, workspaceID string) (*model.TwigexDataAccess, *model.AppError) {
 	canMakeCharts := a.canQueryWorkspaceData(user, workspaceID)
 	canSeeModels := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionViewDataModels)
 
@@ -915,49 +723,9 @@ func (a *App) GetTwigexDataAccess(ctx context.Context, user model.User, workspac
 		return nil, model.NewAppError("collimato.forbidden", http.StatusForbidden)
 	}
 
-	granted, err := a.hasTwigexDataGrant(ctx, workspaceID)
-	if err != nil {
-		tlog.Errorw("Failed to read the workspace's Twigex data grant",
-			"workspace_id", workspaceID,
-			"error", err,
-		)
-		return nil, model.NewAppError("collimato.twigex_data_failed", http.StatusInternalServerError)
-	}
-
-	access := &model.TwigexDataAccess{
-		Enabled:  a.twigexDataEnabled(),
-		Granted:  granted,
-		CanGrant: user.Role == model.SystemAdminRoleId,
-	}
+	access := &model.TwigexDataAccess{Enabled: a.twigexDataEnabled()}
 
 	return access, nil
-}
-
-// SetTwigexDataGrant lets a BI workspace model any project's data, or takes
-// that back. Only a system admin decides it: it shares every project with the
-// workspace. Datasets already made stay; the BI roles decide who sees them.
-func (a *App) SetTwigexDataGrant(ctx context.Context, user model.User, workspaceID string, granted bool) *model.AppError {
-	if user.Role != model.SystemAdminRoleId {
-		return model.NewAppError("collimato.forbidden", http.StatusForbidden)
-	}
-
-	workspace, err := a.Store.Collimato.GetWorkspaceByID(workspaceID)
-	if err != nil || workspace == nil {
-		return model.NewAppError("collimato.not_found", http.StatusNotFound)
-	}
-
-	ctx, cancel := a.dbCtx(ctx)
-	defer cancel()
-
-	if err := a.Store.Collimato.SetTwigexDataGrant(ctx, workspaceID, user.ID, granted); err != nil {
-		tlog.Errorw("Failed to save the workspace's Twigex data grant",
-			"workspace_id", workspaceID,
-			"error", err,
-		)
-		return model.NewAppError("collimato.twigex_data_failed", http.StatusInternalServerError)
-	}
-
-	return nil
 }
 
 // shortenTo cuts a text to at most limit characters, as a project's names

@@ -1750,7 +1750,7 @@ func (a *App) GetTables(ctx context.Context, user model.User, workspaceID string
 
 	// Without Twigex data the workspace's own connections still list, as a
 	// connection that cannot be reached leaves out only itself.
-	twigexTables, appErr := a.twigexDataTablesFor(ctx, user, workspaceID)
+	twigexTables, appErr := a.twigexDataTables(ctx, workspaceID)
 	if appErr != nil {
 		return tables, nil
 	}
@@ -1760,8 +1760,8 @@ func (a *App) GetTables(ctx context.Context, user model.User, workspaceID string
 	return tables, nil
 }
 
-// twigexDataListing lists the tables of Twigex data a person may pick, as the
-// builder lists a connection's tables, with readable names.
+// twigexDataListing lists the tables of Twigex data as the builder lists a
+// connection's tables, with readable names.
 func twigexDataListing(twigexTables []twigexDataTable) *model.DatabaseTable {
 	listing := &model.DatabaseTable{
 		Name:     "Twigex data",
