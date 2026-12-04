@@ -112,8 +112,8 @@ func TestTheCatalogNamesEveryTableAsTheProjectDoes(t *testing.T) {
 	}
 
 	campaigns := byName["AbCd_t1"]
-	if campaigns.group != "Marketing" || campaigns.taskTableID != "t1" || byName["AbCd_o1"].taskTableID != "t1" {
-		t.Errorf("want the tables grouped under Marketing and tied to their task table, got %+v", campaigns)
+	if campaigns.group != "Marketing" || byName["AbCd_o1"].group != "Marketing" {
+		t.Errorf("want the tables grouped under Marketing, got %+v", campaigns)
 	}
 
 	var customColumns []string

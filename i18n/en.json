@@ -1236,10 +1236,6 @@
     "translation": "Twigex data is turned off on this server."
   },
   {
-    "id": "collimato.twigex_data.forbidden",
-    "translation": "You may make datasets only from projects you are an admin of, or from tables this workspace already uses, unless a system admin lets this workspace use all projects."
-  },
-  {
     "id": "collimato.twigex_data.not_allowed",
     "translation": "Twigex data allows only its own columns, without SQL of your own: {{.Detail}}"
   },

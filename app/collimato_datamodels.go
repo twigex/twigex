@@ -281,7 +281,7 @@ func (a *App) SaveDataset(ctx context.Context, user model.User, workspaceID stri
 	}
 
 	if m.ConnectionID == model.TwigexDataConnectionID {
-		if appErr := a.checkTwigexDataset(ctx, user, workspaceID, m); appErr != nil {
+		if appErr := a.checkTwigexDataset(ctx, workspaceID, m); appErr != nil {
 			return nil, appErr
 		}
 

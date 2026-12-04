@@ -1232,10 +1232,6 @@
     "translation": "Dane Twigex są wyłączone na tym serwerze."
   },
   {
-    "id": "collimato.twigex_data.forbidden",
-    "translation": "Zbiory danych możesz tworzyć tylko z projektów, których jesteś administratorem, lub z tabel, których ten obszar roboczy już używa, chyba że administrator systemu pozwoli mu używać wszystkich projektów."
-  },
-  {
     "id": "collimato.twigex_data.not_allowed",
     "translation": "Dane Twigex pozwalają tylko na własne kolumny, bez własnego SQL: {{.Detail}}"
   },

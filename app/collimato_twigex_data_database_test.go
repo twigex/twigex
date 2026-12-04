@@ -117,12 +117,12 @@ func createRealUser(t *testing.T, a *App, username, role string) model.User {
 	return *created
 }
 
-func pickableTitles(t *testing.T, project twigexDataProject, user model.User) []string {
+func offeredTitles(t *testing.T, project twigexDataProject) []string {
 	t.Helper()
 
-	tables, appErr := project.app.twigexDataTablesFor(context.Background(), user, project.workspace)
+	tables, appErr := project.app.twigexDataTables(context.Background(), project.workspace)
 	if appErr != nil {
-		t.Fatalf("twigexDataTablesFor: %v", appErr)
+		t.Fatalf("twigexDataTables: %v", appErr)
 	}
 
 	titles := []string{}
@@ -135,48 +135,38 @@ func pickableTitles(t *testing.T, project twigexDataProject, user model.User) []
 	return titles
 }
 
-func TestOnlyAProjectsAdminsOrAGrantedWorkspaceMayPickItsTables(t *testing.T) {
+// Twigex data has no sharing rules of its own: anyone whose workspace role
+// may build data models uses all of it, also from a project they are not an
+// admin of.
+func TestAnyoneWhoBuildsDataModelsMayUseAllTwigexData(t *testing.T) {
 	project := newTwigexDataProject(t)
 	ctx := context.Background()
 
-	people := []string{"People: Group members", "People: Groups", "People: Users"}
-	projectTables := []string{"Spring launch: Launch plan", "Spring launch: Launch plan › Status"}
+	want := []string{
+		"People: Group members",
+		"People: Groups",
+		"People: Users",
+		"Spring launch: Launch plan",
+		"Spring launch: Launch plan › Status",
+	}
 
-	adminTitles := pickableTitles(t, project, project.admin)
-	for _, title := range append(slices.Clone(projectTables), people...) {
-		if !slices.Contains(adminTitles, title) {
-			t.Errorf("want the system admin offered %q, got %v", title, adminTitles)
+	offered := offeredTitles(t, project)
+	for _, title := range want {
+		if !slices.Contains(offered, title) {
+			t.Errorf("want %q offered, got %v", title, offered)
 		}
 	}
 
-	memberTitles := pickableTitles(t, project, project.member)
-	if !slices.Equal(memberTitles, people) {
-		t.Errorf("want a project member who is not its admin offered only people, got %v", memberTitles)
+	fromProject := model.Dataset{
+		Name:         "tasks",
+		SqlTable:     project.taskTable,
+		ConnectionID: model.TwigexDataConnectionID,
+		Dimensions:   []model.DatasetDimension{{Name: "name", SQL: "name", Type: "string"}},
 	}
 
-	chosen := map[string]any{model.TwigexDataConnectionID: map[string]any{project.taskTable: []any{}}}
-	if _, appErr := project.app.GenerateDatasets(ctx, project.admin, chosen, project.workspace); appErr != nil {
-		t.Fatalf("GenerateDatasets: %v", appErr)
-	}
-
-	sharedTitles := pickableTitles(t, project, project.member)
-	if !slices.Contains(sharedTitles, "Spring launch: Launch plan") || slices.Contains(sharedTitles, "Spring launch: Launch plan › Status") {
-		t.Errorf("want the member offered only the table the workspace already uses, got %v", sharedTitles)
-	}
-
-	if appErr := project.app.SetTwigexDataGrant(ctx, project.member, project.workspace, true); appErr == nil {
-		t.Error("want only a system admin able to grant")
-	}
-
-	if appErr := project.app.SetTwigexDataGrant(ctx, project.admin, project.workspace, true); appErr != nil {
-		t.Fatalf("SetTwigexDataGrant: %v", appErr)
-	}
-
-	grantedTitles := pickableTitles(t, project, project.member)
-	for _, title := range projectTables {
-		if !slices.Contains(grantedTitles, title) {
-			t.Errorf("want the member offered %q in a granted workspace, got %v", title, grantedTitles)
-		}
+	_, appErr := project.app.SaveDataset(ctx, project.member, project.workspace, fromProject, false)
+	if appErr != nil {
+		t.Errorf("want a member who is not the project's admin able to save a dataset from it, got %v", appErr)
 	}
 }
 
@@ -230,18 +220,6 @@ func TestTwigexDataRefusesWhatItDoesNotAllow(t *testing.T) {
 	project := newTwigexDataProject(t)
 	ctx := context.Background()
 
-	fromProject := model.Dataset{
-		Name:         "tasks",
-		SqlTable:     project.taskTable,
-		ConnectionID: model.TwigexDataConnectionID,
-		Dimensions:   []model.DatasetDimension{{Name: "name", SQL: "name", Type: "string"}},
-	}
-
-	_, appErr := project.app.SaveDataset(ctx, project.member, project.workspace, fromProject, false)
-	if appErrorID(appErr) != "collimato.twigex_data.forbidden" {
-		t.Errorf("want a member who is not the project's admin refused, got %v", appErr)
-	}
-
 	emails := model.Dataset{
 		Name:         "people",
 		SqlTable:     "users",
@@ -253,7 +231,7 @@ func TestTwigexDataRefusesWhatItDoesNotAllow(t *testing.T) {
 		},
 	}
 
-	_, appErr = project.app.SaveDataset(ctx, project.admin, project.workspace, emails, false)
+	_, appErr := project.app.SaveDataset(ctx, project.admin, project.workspace, emails, false)
 	if appErrorID(appErr) != "collimato.twigex_data.not_allowed" {
 		t.Errorf("want the email column and the SQL refused, got %v", appErr)
 	}
@@ -274,9 +252,8 @@ func TestTwigexDataRefusesWhatItDoesNotAllow(t *testing.T) {
 	}
 }
 
-func TestTablesWhereSomeoneSeesOnlyTheirOwnTasksNeedAGrantedWorkspace(t *testing.T) {
+func TestTablesWhereSomeoneSeesOnlyTheirOwnTasksAreOfferedToo(t *testing.T) {
 	project := newTwigexDataProject(t)
-	ctx := context.Background()
 
 	roles, err := project.app.Store.Workspace.GetRoles(project.projectID)
 	if err != nil || len(roles) == 0 {
@@ -290,18 +267,8 @@ func TestTablesWhereSomeoneSeesOnlyTheirOwnTasksNeedAGrantedWorkspace(t *testing
 		t.Fatalf("UpdateRole: %v", err)
 	}
 
-	for _, title := range pickableTitles(t, project, project.admin) {
-		if strings.HasPrefix(title, "Spring launch") {
-			t.Errorf("want no table of the project offered while a role sees only its own tasks, got %q", title)
-		}
-	}
-
-	if appErr := project.app.SetTwigexDataGrant(ctx, project.admin, project.workspace, true); appErr != nil {
-		t.Fatalf("SetTwigexDataGrant: %v", appErr)
-	}
-
-	if !slices.Contains(pickableTitles(t, project, project.admin), "Spring launch: Launch plan") {
-		t.Error("want the table offered once a system admin granted the workspace")
+	if !slices.Contains(offeredTitles(t, project), "Spring launch: Launch plan") {
+		t.Error("want the table offered although a project role sees only its own tasks")
 	}
 }
 

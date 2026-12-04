@@ -248,9 +248,6 @@ func (a *App) datasetTableColumns(ctx context.Context, user model.User, workspac
 	return nil, model.NewAppError("datamodel.table_not_found", http.StatusBadRequest)
 }
 
-// twigexTableColumns lists a table of Twigex data's columns. A dataset
-// already made may be changed by whoever may edit data models, so these come
-// from the whole catalog, not only the tables the person may pick.
 func (a *App) twigexTableColumns(ctx context.Context, tableName string) ([]model.ColumnDetail, *model.AppError) {
 	tables, err := a.readTwigexDataCatalog(ctx)
 	if err != nil {

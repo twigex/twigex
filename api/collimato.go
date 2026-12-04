@@ -56,7 +56,6 @@ func (a *API) initCollimato() {
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/files/build-view", a.saveView).Methods("POST")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/files/move", a.moveDataModels).Methods("POST")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/twigex-data", a.getTwigexDataAccess).Methods("GET")
-	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/twigex-data", a.setTwigexDataGrant).Methods("PUT")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/folders", a.getCollimatoFolders).Methods("GET")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/folders", a.createCollimatoFolder).Methods("POST")
 	a.BaseRoutes.Collimato.HandleFunc("/workspaces/{workspace}/folders/{folder}", a.updateCollimatoFolder).Methods("PUT")
@@ -1217,35 +1216,11 @@ func (a *API) getTwigexDataAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	access, appErr := a.app.GetTwigexDataAccess(r.Context(), *user, workspaceID)
+	access, appErr := a.app.GetTwigexDataAccess(*user, workspaceID)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
 	}
 
 	respondJSON(w, http.StatusOK, access)
-}
-
-func (a *API) setTwigexDataGrant(w http.ResponseWriter, r *http.Request) {
-	workspaceID := mux.Vars(r)["workspace"]
-
-	var s struct {
-		Granted bool `json:"granted"`
-	}
-	if !decodeBody(w, r, &s) {
-		return
-	}
-
-	user, appErr := a.app.GetCurrentUser(r)
-	if appErr != nil {
-		respondAppError(w, r, appErr)
-		return
-	}
-
-	if appErr := a.app.SetTwigexDataGrant(r.Context(), *user, workspaceID, s.Granted); appErr != nil {
-		respondAppError(w, r, appErr)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
 }

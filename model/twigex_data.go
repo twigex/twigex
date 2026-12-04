@@ -50,14 +50,8 @@ type CatalogRelationship struct {
 	FieldName     string
 }
 
-// TwigexDataAccess says whether a BI workspace may model Twigex data, and
-// whether all of it.
+// TwigexDataAccess says whether this server lets BI workspaces model Twigex
+// data.
 type TwigexDataAccess struct {
 	Enabled bool `json:"enabled"`
-
-	// Granted is whether a system admin let the workspace model any
-	// project's data, not only its own projects' admins.
-	Granted bool `json:"granted"`
-
-	CanGrant bool `json:"can_grant"`
 }
