@@ -173,6 +173,48 @@ func TestTheCatalogNamesEveryTableAsTheProjectDoes(t *testing.T) {
 			t.Errorf("want the activity log's user to point to users, got %q", column.pointsTo)
 		}
 	}
+
+	allowed := twigexDataAllowedTables(tables)
+
+	if slices.Contains(allowed["posts"], "message") || !slices.Contains(allowed["posts"], "created_at") {
+		t.Errorf("want messages without their text, got %v", allowed["posts"])
+	}
+
+	if slices.Contains(allowed["channels"], "header") || slices.Contains(allowed["channels"], "description") {
+		t.Errorf("want channels without their header or description, got %v", allowed["channels"])
+	}
+
+	if slices.Contains(allowed["channel_members"], "last_viewed_at") || slices.Contains(allowed["channel_members"], "notify_props") {
+		t.Errorf("want channel members without what they read or their settings, got %v", allowed["channel_members"])
+	}
+
+	wantChatPointers := map[string]string{
+		"posts.channel_id":           "channels",
+		"posts.user_id":              "users",
+		"posts.reply_id":             "posts",
+		"channel_members.channel_id": "channels",
+		"channel_members.user_id":    "users",
+		"channels.created_by":        "users",
+	}
+
+	for key, want := range wantChatPointers {
+		tableName, columnName, _ := strings.Cut(key, ".")
+
+		got := ""
+		for _, column := range byName[tableName].columns {
+			if column.name == columnName {
+				got = column.pointsTo
+			}
+		}
+
+		if got != want {
+			t.Errorf("%s: want it to point to %s, got %q", key, want, got)
+		}
+
+		if byName[tableName].group != "Chat" {
+			t.Errorf("want %s in the Chat group, got %q", tableName, byName[tableName].group)
+		}
+	}
 }
 
 func TestLongProjectNamesAreShortenedForTitlesAndFolders(t *testing.T) {
