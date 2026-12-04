@@ -27,10 +27,9 @@ type BuiltQuery struct {
 }
 
 type Column struct {
-	Key   string
-	Title string
-	Kind  FieldKind
-	Type  FieldType
+	Key  string
+	Kind FieldKind
+	Type FieldType
 
 	// DateStep is set for a date field grouped by day, month and so on. Each
 	// value is then the start of its period.
@@ -827,12 +826,10 @@ func (builder *queryBuilder) columns(outputFields []requestedField) []Column {
 		column := Column{Key: field.key}
 
 		if field.isMeasure() {
-			column.Title = titleOrMadeFromName(field.measure.Title, field.shownName)
 			column.Kind = FieldKindMeasure
 			column.Type = FieldTypeNumber
 			column.MeasureType = field.measure.Type
 		} else {
-			column.Title = titleOrMadeFromName(field.dimension.Title, field.shownName)
 			column.Kind = FieldKindDimension
 			column.Type = field.dimension.Type
 			column.DateStep = field.dateStep

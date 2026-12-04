@@ -280,6 +280,14 @@ func (a *App) SaveDataset(ctx context.Context, user model.User, workspaceID stri
 		}
 	}
 
+	if m.ConnectionID == model.TwigexDataConnectionID {
+		if appErr := a.checkTwigexDataset(ctx, user, workspaceID, m); appErr != nil {
+			return nil, appErr
+		}
+
+		return a.saveBuilderModel(user, workspaceID, m.Name, model.CollimatoFileTypeDataset, m, overwrite)
+	}
+
 	conn, err := a.Store.Collimato.GetConnectionByID(m.ConnectionID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve connection",
@@ -553,7 +561,7 @@ func (a *App) DeleteDataModel(user model.User, name, fileType, workspaceID strin
 
 // GenerateDatasets makes a dataset for each chosen table, with a field for
 // each column of a type the builder knows.
-func (a *App) GenerateDatasets(user model.User, m map[string]interface{}, workspaceID string) (*model.GenerateModelsResult, *model.AppError) {
+func (a *App) GenerateDatasets(ctx context.Context, user model.User, m map[string]interface{}, workspaceID string) (*model.GenerateModelsResult, *model.AppError) {
 	if !a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionCreateDataModels) {
 		return nil, model.NewAppError("datamodel.forbidden", http.StatusForbidden)
 	}
@@ -574,6 +582,14 @@ func (a *App) GenerateDatasets(user model.User, m map[string]interface{}, worksp
 	}
 
 	for connID, v := range m {
+		if connID == model.TwigexDataConnectionID {
+			if appErr := a.generateTwigexDatasets(ctx, user, workspaceID, v, result); appErr != nil {
+				return nil, appErr
+			}
+
+			continue
+		}
+
 		conn, err := a.Store.Collimato.GetConnectionByID(connID)
 		if err != nil {
 			tlog.Errorw("Failed to retrieve connection",

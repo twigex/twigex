@@ -28,11 +28,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                             : t("collimato.model_summary.dataset")
                     }}
                 </span>
-                <span class="truncate text-sm font-medium text-gray-900">
+                <span
+                    class="truncate text-sm font-medium text-gray-900"
+                    :title="model?.name || file.name"
+                >
                     {{ model?.title || model?.name || file.name }}
-                </span>
-                <span v-if="model?.title" class="truncate text-xs text-gray-400">
-                    {{ model.name }}
                 </span>
                 <span
                     v-if="folderPath"
@@ -105,7 +105,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                             <span class="mx-1.5 text-gray-300">|</span>
                         </template>
                         {{ t("collimato.model_summary.table") }} ·
-                        <span class="font-mono text-gray-700">{{ model.sql_table }}</span>
+                        <span
+                            :class="tableTitle ? 'text-gray-700' : 'font-mono text-gray-700'"
+                            :title="model.sql_table"
+                            >{{ tableTitle || model.sql_table }}</span
+                        >
                     </p>
 
                     <section v-if="model.dimensions?.length">
@@ -115,7 +119,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </h4>
                         <div class="flex flex-wrap gap-1.5">
                             <span v-for="d in model.dimensions" :key="d.name" :class="chipClass">
-                                <span class="font-mono">{{ d.name }}</span>
+                                <span :class="d.title ? '' : 'font-mono'" :title="d.name">{{
+                                    d.title || d.name
+                                }}</span>
                                 <span v-if="d.primary_key" :class="tagClass">PK</span>
                                 <span v-if="d.primary_key && d.public" :class="tagClass">
                                     {{ t("collimato.builder.col_public") }}
@@ -132,7 +138,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </h4>
                         <div class="flex flex-wrap gap-1.5">
                             <span v-for="m in model.measures" :key="m.name" :class="chipClass">
-                                <span class="font-mono">{{ m.name }}</span>
+                                <span :class="m.title ? '' : 'font-mono'" :title="m.name">{{
+                                    m.title || m.name
+                                }}</span>
                                 <span :class="mutedTagClass">{{ m.type }}</span>
                             </span>
                         </div>
@@ -146,7 +154,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <div class="flex flex-wrap gap-1.5">
                             <span v-for="j in model.joins" :key="j.name" :class="chipClass">
                                 <span class="text-gray-400">→</span>
-                                <span class="font-mono">{{ j.name }}</span>
+                                <span :title="j.name">{{ datasetTitles[j.name] || j.name }}</span>
                                 <span :class="mutedTagClass">{{
                                     t("collimato.builder.rel_" + j.relationship)
                                 }}</span>
@@ -168,17 +176,17 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 :key="i"
                                 class="flex flex-wrap items-center gap-1.5"
                             >
-                                <span class="font-mono text-xs text-gray-600">{{
-                                    c.join_path
+                                <span class="text-xs text-gray-600" :title="c.join_path">{{
+                                    pathTitle(c.join_path)
                                 }}</span>
                                 <span v-if="c.prefix" :class="tagClass">{{
                                     t("collimato.model_summary.prefix")
                                 }}</span>
                                 <span v-for="m in c.includes" :key="m" :class="chipClass">
-                                    <span class="font-mono">{{
+                                    <span :title="m">{{
                                         m === "*"
                                             ? t("collimato.model_summary.all_members_short")
-                                            : m
+                                            : partFieldTitle(c.join_path, m)
                                     }}</span>
                                 </span>
                             </div>
@@ -198,6 +206,12 @@ import { t } from "@/i18n/index.js";
 const props = defineProps({
     file: { type: Object, required: true },
     folderPath: { type: String, default: "" },
+    // The table as its source names it, such as "Marketing › Tasks", when
+    // known.
+    tableTitle: { type: String, default: "" },
+    // The workspace's datasets by name, each with its title and saved model,
+    // to name joins and a view's parts.
+    datasets: { type: Object, default: () => ({}) },
     connectionName: { type: String, default: "" },
     open: { type: Boolean, default: true },
     editable: { type: Boolean, default: true },
@@ -206,6 +220,33 @@ const props = defineProps({
     // Names the database does not have as saved (see modelNames.js).
     nameProblems: { type: Array, default: () => [] },
 });
+
+const datasetTitles = computed(() => {
+    const titles = {};
+
+    for (const [name, dataset] of Object.entries(props.datasets)) {
+        titles[name] = dataset.title;
+    }
+
+    return titles;
+});
+
+function pathTitle(joinPath) {
+    return (joinPath || "")
+        .split(".")
+        .map((name) => datasetTitles.value[name] || name)
+        .join(" › ");
+}
+
+// partFieldTitle names a field of the last dataset on a view part's path.
+function partFieldTitle(joinPath, fieldName) {
+    const datasetName = (joinPath || "").split(".").at(-1);
+    const model = props.datasets[datasetName]?.model;
+    const fields = (model?.dimensions ?? []).concat(model?.measures ?? []);
+    const field = fields.find((candidate) => candidate.name === fieldName);
+
+    return field?.title || fieldName;
+}
 
 defineEmits(["edit", "update:open", "fix-names"]);
 

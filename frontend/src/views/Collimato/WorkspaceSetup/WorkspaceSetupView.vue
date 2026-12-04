@@ -164,7 +164,42 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </p>
                     </div>
 
-                    <div class="space-y-5">
+                    <fieldset class="mb-6">
+                        <legend class="text-sm font-medium text-gray-900">
+                            {{ t("collimato.workspace_setup.step2.source_label") }}
+                        </legend>
+                        <div class="mt-2 space-y-2">
+                            <label
+                                v-for="option in sourceOptions"
+                                :key="option.value"
+                                class="flex cursor-pointer gap-x-3 rounded-md border p-3"
+                                :class="
+                                    source === option.value
+                                        ? 'border-indigo-600 bg-indigo-50'
+                                        : 'border-gray-200 hover:bg-gray-50'
+                                "
+                            >
+                                <input
+                                    v-model="source"
+                                    type="radio"
+                                    name="source"
+                                    @change="sourcePicked = true"
+                                    :value="option.value"
+                                    class="mt-0.5 h-4 w-4 border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                                />
+                                <span>
+                                    <span class="block text-sm font-medium text-gray-900">
+                                        {{ option.label }}
+                                    </span>
+                                    <span class="block text-sm text-gray-500">
+                                        {{ option.help }}
+                                    </span>
+                                </span>
+                            </label>
+                        </div>
+                    </fieldset>
+
+                    <div v-if="source === SOURCE_DATABASE" class="space-y-5">
                         <BaseSelect
                             v-model="selected"
                             :label="t('collimato.workspace_setup.step2.db_type_label')"
@@ -386,7 +421,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         >
                             ← {{ t("common.button.back") }}
                         </button>
-                        <BaseButton @click="addConnection" :isLoading="connecting">
+                        <BaseButton @click="continueFromSource" :isLoading="connecting">
                             {{ t("common.button.next") }}
                         </BaseButton>
                     </div>
@@ -489,6 +524,44 @@ const workspaceId = ref("");
 const name = ref("");
 const description = ref("");
 const selected = ref(DEFAULT_DATABASE_TYPE);
+
+const SOURCE_TWIGEX_DATA = "twigex";
+const SOURCE_DATABASE = "database";
+const SOURCE_SKIP = "skip";
+
+const source = ref(SOURCE_DATABASE);
+
+// Twigex data is suggested only until the person picks a source themselves.
+const sourcePicked = ref(false);
+
+const twigexDataEnabled = ref(false);
+
+const sourceOptions = computed(() => {
+    const options = [];
+
+    if (twigexDataEnabled.value) {
+        options.push({
+            value: SOURCE_TWIGEX_DATA,
+            label: t.value("collimato.workspace_setup.step2.source_twigex"),
+            help: t.value("collimato.workspace_setup.step2.source_twigex_help"),
+        });
+    }
+
+    options.push(
+        {
+            value: SOURCE_DATABASE,
+            label: t.value("collimato.workspace_setup.step2.source_database"),
+            help: t.value("collimato.workspace_setup.step2.source_database_help"),
+        },
+        {
+            value: SOURCE_SKIP,
+            label: t.value("collimato.workspace_setup.step2.source_skip"),
+            help: t.value("collimato.workspace_setup.step2.source_skip_help"),
+        },
+    );
+
+    return options;
+});
 const host = ref("");
 const port = ref("");
 const database = ref("");
@@ -623,8 +696,64 @@ async function verifyName() {
         .createWorkspace({ name: name.value, description: description.value })
         .then((response) => {
             workspaceId.value = response.data.id;
+            loadTwigexDataAccess();
             nextStep();
         });
+}
+
+function loadTwigexDataAccess() {
+    collimatoService
+        .twigexData(workspaceId.value)
+        .then((response) => {
+            twigexDataEnabled.value = response.data.enabled;
+
+            if (response.data.enabled && !sourcePicked.value) source.value = SOURCE_TWIGEX_DATA;
+        })
+        .catch(() => {
+            twigexDataEnabled.value = false;
+        });
+}
+
+function loadTables() {
+    collimatoService.tables(workspaceId.value).then((response) => {
+        tables.value = response.data;
+    });
+}
+
+function continueFromSource() {
+    if (source.value === SOURCE_DATABASE) {
+        addConnection();
+
+        return;
+    }
+
+    if (source.value === SOURCE_TWIGEX_DATA) {
+        loadTables();
+        nextStep();
+
+        return;
+    }
+
+    finishWithoutData();
+}
+
+// finishWithoutData starts the workspace empty: a database or Twigex data
+// can be added from the data models page later.
+function finishWithoutData() {
+    steps.value[1].status = "complete";
+    steps.value[2].status = "complete";
+    steps.value[3].status = "current";
+
+    finishWorkspace();
+}
+
+function finishWorkspace() {
+    collimatoService.finsihWorkspaceCreation(workspaceId.value).then(() => {
+        router.push({
+            name: "collimato-workspace",
+            params: { workspaceId: workspaceId.value },
+        });
+    });
 }
 
 async function addConnection() {
@@ -646,9 +775,7 @@ async function addConnection() {
         .createConnection(workspaceId.value, connectionPayload())
         .then(() => {
             connectionCreated.value = true;
-            collimatoService.tables(workspaceId.value).then((response) => {
-                tables.value = response.data;
-            });
+            loadTables();
             nextStep();
         })
         .catch((err) => {
@@ -708,12 +835,7 @@ function generateDataModel() {
     collimatoService.generate(workspaceId.value, result).then((response) => {
         reportSkipped(response.data);
         nextStep();
-        collimatoService.finsihWorkspaceCreation(workspaceId.value).then(() => {
-            router.push({
-                name: "collimato-workspace",
-                params: { workspaceId: workspaceId.value },
-            });
-        });
+        finishWorkspace();
     });
 }
 
@@ -737,6 +859,7 @@ onMounted(async () => {
     if (!wsRes) return;
 
     workspaceId.value = resumeId;
+    loadTwigexDataAccess();
     name.value = wsRes.data.name;
     description.value = wsRes.data.description;
     steps.value[0].status = "complete";

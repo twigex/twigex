@@ -37,7 +37,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <label
                     v-for="m in members"
                     :key="m"
-                    class="flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-sm ring-1 ring-inset"
+                    class="flex max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-sm ring-1 ring-inset"
                     :class="
                         selected.includes(m)
                             ? 'bg-indigo-50 text-indigo-700 ring-indigo-200'
@@ -46,11 +46,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                 >
                     <input
                         type="checkbox"
-                        class="h-3.5 w-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                        class="h-3.5 w-3.5 shrink-0 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
                         :checked="selected.includes(m)"
                         @change="$emit('toggle', m)"
                     />
-                    <span class="font-mono">{{ m }}</span>
+                    <span :class="[titles[m] ? '' : 'font-mono', 'truncate']" :title="m">{{
+                        titles[m] || m
+                    }}</span>
                 </label>
             </div>
         </template>
@@ -66,6 +68,7 @@ import { t } from "@/i18n/index.js";
 defineProps({
     // Selectable field names, or null when the source dataset's fields are unknown.
     members: { type: Array, default: null },
+    titles: { type: Object, default: () => ({}) },
     selected: { type: Array, default: () => [] },
 });
 defineEmits(["toggle", "all", "clear"]);

@@ -102,7 +102,7 @@ func countQuery(country string) BuiltQuery {
 	query := BuiltQuery{
 		SQL:     "SELECT COUNT(*) AS `sales__count` FROM `sales` WHERE `country` = ?",
 		Values:  []any{country},
-		Columns: []Column{{Key: "sales.count", Title: "Count", Kind: FieldKindMeasure, Type: FieldTypeNumber}},
+		Columns: []Column{{Key: "sales.count", Kind: FieldKindMeasure, Type: FieldTypeNumber}},
 	}
 
 	return query

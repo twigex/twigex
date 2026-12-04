@@ -59,6 +59,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         :id="`widget-${chart.id}`"
                         :active-filters="activeFilters(chart.id)"
                         :yes-no-fields="yesNoFields"
+                        :field-titles="titlesOfFields"
                         ref="widgets"
                         @right-click="showContextMenu"
                         @drill-down="handleDrillDown"
@@ -103,7 +104,7 @@ import { useCollimatoStore } from "@/store/collimato";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import collimatoService from "@/services/collimatoService.js";
-import { toDataModels } from "@/utils/collimato/dataModels.js";
+import { fieldTitles, toDataModels } from "@/utils/collimato/dataModels.js";
 import { yesNoFieldsOf } from "@/utils/collimato/yesNo.js";
 import { ChartBarIcon } from "@heroicons/vue/24/outline";
 import { useDashboardQueries } from "@/composables/collimato/useDashboardQueries.js";
@@ -123,6 +124,7 @@ const availableCharts = ref([]);
 const loaded = ref(false);
 const dataModels = ref([]);
 const yesNoFields = computed(() => yesNoFieldsOf(dataModels.value));
+const titlesOfFields = computed(() => fieldTitles(dataModels.value));
 const sidebarOpen = ref(true);
 
 const { loadQuery, loadMapLayer, loadChartData, loadData } = useDashboardQueries({ widgets });

@@ -90,7 +90,7 @@ func TestGenerateDatasetsWritesBuilderModels(t *testing.T) {
 	g := &generateStore{}
 	a := generateApp(g)
 
-	result, appErr := a.GenerateDatasets(admin(), payload(
+	result, appErr := a.GenerateDatasets(context.Background(), admin(), payload(
 		col("id", "int"),
 		col("title", "varchar(255)"),
 	), "ws1")
@@ -128,7 +128,7 @@ func TestGenerateDatasetsSkipsExistingNames(t *testing.T) {
 	g := &generateStore{existing: map[string]bool{"orders": true}}
 	a := generateApp(g)
 
-	result, appErr := a.GenerateDatasets(admin(), payload(col("id", "int")), "ws1")
+	result, appErr := a.GenerateDatasets(context.Background(), admin(), payload(col("id", "int")), "ws1")
 	if appErr != nil {
 		t.Fatalf("GenerateDatasets: %v", appErr)
 	}
@@ -148,7 +148,7 @@ func TestGenerateDatasetsReportsSkippedColumns(t *testing.T) {
 	g := &generateStore{}
 	a := generateApp(g)
 
-	result, appErr := a.GenerateDatasets(admin(), payload(
+	result, appErr := a.GenerateDatasets(context.Background(), admin(), payload(
 		col("id", "int"),
 		col("payload", "json"),
 	), "ws1")
@@ -168,7 +168,7 @@ func TestGenerateDatasetsSkipsTableWithNoUsableColumns(t *testing.T) {
 	g := &generateStore{}
 	a := generateApp(g)
 
-	result, appErr := a.GenerateDatasets(admin(), payload(col("data", "longblob")), "ws1")
+	result, appErr := a.GenerateDatasets(context.Background(), admin(), payload(col("data", "longblob")), "ws1")
 	if appErr != nil {
 		t.Fatalf("GenerateDatasets: %v", appErr)
 	}
@@ -184,7 +184,7 @@ func TestGenerateDatasetsRejectsAnotherWorkspacesConnection(t *testing.T) {
 	}
 	a := generateApp(g)
 
-	_, appErr := a.GenerateDatasets(admin(), payload(col("id", "int")), "ws1")
+	_, appErr := a.GenerateDatasets(context.Background(), admin(), payload(col("id", "int")), "ws1")
 
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("want 403 for a connection in another workspace, got %v", appErr)
@@ -201,7 +201,7 @@ func TestGenerateDatasetsGrantsPermissionsOnlyForWhatExists(t *testing.T) {
 	}
 	a := generateApp(g)
 
-	_, appErr := a.GenerateDatasets(admin(), map[string]interface{}{
+	_, appErr := a.GenerateDatasets(context.Background(), admin(), map[string]interface{}{
 		"conn1": map[string]interface{}{
 			"orders":  []interface{}{col("id", "int")},
 			"skipped": []interface{}{col("id", "int")},

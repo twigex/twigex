@@ -30,7 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         class="py-1 px-4 hover:bg-gray-100 cursor-pointer"
                         @click="handleDimensionClick(dimension)"
                     >
-                        {{ dimension.name }}
+                        {{ dimension.fullTitle || dimension.title || dimension.name }}
                     </li>
                 </ul>
             </li>

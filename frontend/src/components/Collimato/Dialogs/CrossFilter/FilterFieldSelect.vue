@@ -23,7 +23,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 "
             >
                 <span class="block truncate">{{
-                    modelValue != null ? modelValue.name : label
+                    modelValue != null ? modelValue.title || modelValue.name : label
                 }}</span>
                 <span class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2">
                     <ChevronUpDownIcon class="h-5 w-5 text-gray-400" aria-hidden="true" />
@@ -60,7 +60,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     selected ? 'font-semibold' : 'font-normal',
                                     'block truncate',
                                 ]"
-                                >{{ option.name }}</span
+                                >{{ option.title || option.name }}</span
                             >
                             <span
                                 v-if="selected"

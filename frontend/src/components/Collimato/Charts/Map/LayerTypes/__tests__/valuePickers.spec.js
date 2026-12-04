@@ -98,7 +98,7 @@ describe("tooltip fields", () => {
             popover: { fields: [COUNT] },
         });
 
-        expect(pickerLabels(w)).toContain(COUNT);
+        expect(pickerLabels(w)).toContain(COUNT_LABEL);
     });
 
     it("still resolves ordinary dimensions", () => {
@@ -107,7 +107,7 @@ describe("tooltip fields", () => {
             popover: { fields: ["taxi_trips.fare_amount"] },
         });
 
-        expect(pickerLabels(w)).toContain("taxi_trips.fare_amount");
+        expect(pickerLabels(w)).toContain("Fare");
     });
 
     it("drops a field that no longer exists", () => {

@@ -46,6 +46,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                         :file="selectedFile"
                         :folder-path="selectedFolderPath"
                         :connection-name="selectedConnectionName"
+                        :table-title="selectedTableTitle"
+                        :datasets="datasetsByName"
                         :editable="collimatoStore.hasPermissionToEditDataModels"
                         :model-error="modelErrorOf(selectedFile)"
                         :name-problems="selectedNameProblems"
@@ -374,6 +376,32 @@ const selectedConnectionName = computed(() => {
     const database = databases.value.find((d) => d.database === connectionId);
 
     return database?.name ?? "";
+});
+
+const datasetsByName = computed(() => {
+    const datasets = {};
+
+    for (const file of files.value) {
+        if (file.type !== "dataset") continue;
+
+        const model = parsedModel(file);
+        const name = model?.name ?? dataModelName(file.name);
+        const listed = fieldList.value.datasets.find((dataset) => dataset.name === name);
+
+        datasets[name] = { title: model?.title || listed?.title || name, model };
+    }
+
+    return datasets;
+});
+
+const selectedTableTitle = computed(() => {
+    const model = parsedModel(selectedFile.value);
+    const database = databases.value.find((d) => d.database === model?.connection_id);
+    const table = database?.tables.find((candidate) => candidate.name === model?.sql_table);
+
+    if (!table?.title) return "";
+
+    return table.group ? `${table.group} › ${table.title}` : table.title;
 });
 
 const selectedFolderPath = computed(() => {

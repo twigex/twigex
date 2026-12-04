@@ -76,7 +76,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <li
                                             class="text-gray-900 text-left cursor-default select-none relative py-2 pl-3 pr-9 font-semibold bg-gray-100"
                                         >
-                                            {{ d.table }}
+                                            {{ d.title || d.table }}
                                         </li>
                                         <!-- Person Iteration -->
                                         <ListboxOption

@@ -548,6 +548,10 @@ type AIProvider struct {
 type FeatureFlags struct {
 	KnowledgeGraph *bool
 	Agents         *bool
+
+	// TwigexData lets BI workspaces model Twigex's own data, such as
+	// projects. On unless an organisation does not want app data in BI.
+	TwigexData *bool
 }
 
 func (f *FeatureFlags) SetDefaults() {
@@ -557,6 +561,10 @@ func (f *FeatureFlags) SetDefaults() {
 
 	if f.Agents == nil {
 		f.Agents = NewBool(false)
+	}
+
+	if f.TwigexData == nil {
+		f.TwigexData = NewBool(true)
 	}
 }
 

@@ -174,7 +174,7 @@ function fieldLabel(field) {
     return label;
 }
 
-const yesNoFields = ["private", "with_subtasks"];
+const yesNoFields = ["private", "with_subtasks", "link_both_ways"];
 const cardinalities = ["one_to_one", "one_to_many", "many_to_one", "many_to_many"];
 
 const chartTypeLabelKeys = {

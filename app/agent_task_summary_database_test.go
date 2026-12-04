@@ -34,6 +34,14 @@ import (
 func openMigratedDatabase(t *testing.T) *sql.DB {
 	t.Helper()
 
+	database, _ := openMigratedDatabaseWithLink(t)
+
+	return database
+}
+
+func openMigratedDatabaseWithLink(t *testing.T) (*sql.DB, string) {
+	t.Helper()
+
 	link := os.Getenv("TEST_MYSQL_DSN")
 	if link == "" {
 		t.Skip("TEST_MYSQL_DSN is not set")
@@ -96,14 +104,16 @@ func openMigratedDatabase(t *testing.T) *sql.DB {
 	settings.MultiStatements = false
 	settings.ParseTime = true
 
-	database, err := sql.Open("mysql", settings.FormatDSN())
+	link = settings.FormatDSN()
+
+	database, err := sql.Open("mysql", link)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 
 	t.Cleanup(func() { database.Close() })
 
-	return database
+	return database, link
 }
 
 func realTaskApp(t *testing.T, database *sql.DB) *App {

@@ -743,3 +743,28 @@ func TestAnUnansweredActionAfterAnInterruptionIsNotCalledUndone(t *testing.T) {
 		t.Errorf("want a skipped approval called not done, got %+v", answers)
 	}
 }
+
+func TestApprovalCardsSpellOutModelChanges(t *testing.T) {
+	joins := []any{map[string]any{"dataset": "statuses", "column": "status", "other_column": "id", "relationship": "many_to_one"}}
+	if got := describeJoins(joins); got != "statuses on status = id (many_to_one)" {
+		t.Errorf("joins: got %q", got)
+	}
+
+	measures := []any{
+		map[string]any{"name": "budget", "type": "sum", "column": "c1"},
+		map[string]any{"name": "share", "type": "formula", "formula": "{budget} / {count}"},
+	}
+	if got := describeMeasures(measures); got != "budget: sum of c1\nshare: formula of {budget} / {count}" {
+		t.Errorf("measures: got %q", got)
+	}
+
+	parts := []any{map[string]any{"path": "tasks.statuses", "fields": []any{"name", "color"}}}
+	if got := describeViewParts(parts); got != "tasks.statuses: name, color" {
+		t.Errorf("parts: got %q", got)
+	}
+
+	names := agentApprovalNames{input: map[string]any{}}
+	if name, notFound := names.connectionName(model.TwigexDataConnectionID); name != "Twigex data" || notFound {
+		t.Errorf("want Twigex data named, got %q (not found %v)", name, notFound)
+	}
+}

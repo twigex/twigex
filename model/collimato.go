@@ -535,11 +535,21 @@ type DatabaseTable struct {
 type TableName struct {
 	Name    string         `json:"name"`
 	Columns []ColumnDetail `json:"columns"`
+
+	// Title and Group name a table readably, where its source knows how:
+	// "Tasks" in the group "Marketing" for a project's table.
+	Title string `json:"title,omitempty"`
+	Group string `json:"group,omitempty"`
 }
 
 type ColumnDetail struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
+	Name  string `json:"name"`
+	Title string `json:"title,omitempty"`
+	Type  string `json:"type"`
+
+	// PointsTo is the table whose id the column holds, where the source
+	// knows: a task's status points to its table of statuses.
+	PointsTo string `json:"points_to,omitempty"`
 
 	// SuggestedType is the builder's type for the column, or empty when it
 	// cannot be a field.

@@ -756,6 +756,34 @@
     "translation": "Kāds cits vienlaikus mainīja šos datu modeļus. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "datamodel.not_found",
+    "translation": "Datu modelis neeksistē."
+  },
+  {
+    "id": "datamodel.table_not_found",
+    "translation": "Datu modeļa tabulas vairs nav tā savienojumā."
+  },
+  {
+    "id": "datamodel.column_not_found",
+    "translation": "Tabulā nav kolonnas ar šādu nosaukumu, no kuras var izveidot lauku: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.join_other_connection",
+    "translation": "Savienot var tikai datu kopas, kas ir vienā savienojumā."
+  },
+  {
+    "id": "datamodel.join_not_found",
+    "translation": "Datu kopai nav savienojuma ar šo datu kopu."
+  },
+  {
+    "id": "datamodel.join_used_by_view",
+    "translation": "Šim savienojumam seko skats, tāpēc to nevar noņemt: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.model_has_errors",
+    "translation": "Datu modelis nedarbotos: {{.Detail}}"
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Diviem šī datu modeļa laukiem ir vienāds nosaukums. Piešķiriet katram laukam savu nosaukumu."
   },
@@ -1194,6 +1222,22 @@
   {
     "id": "collimato.forbidden",
     "translation": "Jums nav atļaujas piekļūt šai darba videi."
+  },
+  {
+    "id": "collimato.twigex_data_failed",
+    "translation": "Neizdevās nolasīt Twigex datus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "collimato.twigex_data.disabled",
+    "translation": "Šajā serverī Twigex dati ir izslēgti."
+  },
+  {
+    "id": "collimato.twigex_data.forbidden",
+    "translation": "Datu kopas varat veidot tikai no projektiem, kuros esat administrators, vai no tabulām, ko šī darba vieta jau izmanto, ja vien sistēmas administrators neļauj šai darba vietai izmantot visus projektus."
+  },
+  {
+    "id": "collimato.twigex_data.not_allowed",
+    "translation": "Twigex dati atļauj tikai savas kolonnas bez paša rakstīta SQL: {{.Detail}}"
   },
   {
     "id": "collimato.folder.invalid_name",

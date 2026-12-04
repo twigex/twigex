@@ -497,9 +497,30 @@ func (n *agentApprovalNames) detail(field string, value any) (model.AgentApprova
 	case bool:
 		detail.Value = fmt.Sprint(typed)
 
+	case map[string]any:
+		if field == "columns" {
+			detail.Value = describeColumnValues(typed)
+
+			return detail, detail.Value != ""
+		}
+
+		encoded, err := json.Marshal(typed)
+		if err != nil {
+			return detail, false
+		}
+
+		detail.Value = string(encoded)
+
 	case []any:
 		if field == "filters" {
 			detail.Value = describeFilters(typed)
+
+			return detail, detail.Value != ""
+		}
+
+		describeItems, isModelChange := modelChangeDescribers[field]
+		if isModelChange {
+			detail.Value = describeItems(typed)
 
 			return detail, detail.Value != ""
 		}
@@ -553,7 +574,7 @@ func (n *agentApprovalNames) describe(field string, value string) (string, bool)
 		return n.folderName(value)
 	case "project_id":
 		return n.projectName(value)
-	case "table_id":
+	case "table_id", "link_table_id":
 		return n.tableName(value)
 	case "workspace_id":
 		return n.collimatoWorkspaceName(value)
@@ -702,6 +723,10 @@ func (n *agentApprovalNames) meetingTitle(meetingID string) (string, bool) {
 // allowed to open the connection settings, so this reads the connection's name
 // directly instead of through GetConnectionByID.
 func (n *agentApprovalNames) connectionName(connectionID string) (string, bool) {
+	if connectionID == model.TwigexDataConnectionID {
+		return twigexDataConnection.DisplayName, false
+	}
+
 	workspaceID := n.inputText("workspace_id")
 
 	canCreate := n.app.CollimatoWorkspaceHasPermission(n.user, workspaceID, model.CollimatoPermissions.PermissionCreateDataModels)
@@ -881,6 +906,106 @@ func describeFilters(filters []any) string {
 		if len(parts) > 0 {
 			lines = append(lines, strings.Join(parts, " "))
 		}
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// modelChangeDescribers write the joins, measures and view parts a tool call
+// adds as lines a person can check before approving.
+var modelChangeDescribers = map[string]func([]any) string{
+	"add_joins":    describeJoins,
+	"add_measures": describeMeasures,
+	"parts":        describeViewParts,
+	"add_parts":    describeViewParts,
+}
+
+func describeJoins(items []any) string {
+	lines := []string{}
+
+	for _, item := range items {
+		join, isObject := item.(map[string]any)
+		if !isObject {
+			continue
+		}
+
+		line := fmt.Sprintf("%v on %v = %v (%v)", join["dataset"], join["column"], join["other_column"], join["relationship"])
+		lines = append(lines, line)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+func describeMeasures(items []any) string {
+	lines := []string{}
+
+	for _, item := range items {
+		measure, isObject := item.(map[string]any)
+		if !isObject {
+			continue
+		}
+
+		what := measure["column"]
+		if measure["type"] == "formula" {
+			what = measure["formula"]
+		}
+
+		line := fmt.Sprintf("%v: %v of %v", measure["name"], measure["type"], what)
+		lines = append(lines, line)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+func describeViewParts(items []any) string {
+	lines := []string{}
+
+	for _, item := range items {
+		part, isObject := item.(map[string]any)
+		if !isObject {
+			continue
+		}
+
+		fields := []string{}
+
+		listed, _ := part["fields"].([]any)
+		for _, field := range listed {
+			fields = append(fields, fmt.Sprint(field))
+		}
+
+		line := fmt.Sprintf("%v: %s", part["path"], strings.Join(fields, ", "))
+		lines = append(lines, line)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+// describeColumnValues writes the custom columns a task gets, one per line,
+// sorted so the card reads the same each time.
+func describeColumnValues(columns map[string]any) string {
+	names := make([]string, 0, len(columns))
+	for name := range columns {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	lines := make([]string, 0, len(names))
+
+	for _, name := range names {
+		value := columns[name]
+
+		items, isList := value.([]any)
+		if isList {
+			texts := make([]string, 0, len(items))
+			for _, item := range items {
+				texts = append(texts, fmt.Sprint(item))
+			}
+
+			value = strings.Join(texts, ", ")
+		}
+
+		lines = append(lines, fmt.Sprintf("%s: %v", name, value))
 	}
 
 	return strings.Join(lines, "\n")

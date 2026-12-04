@@ -178,6 +178,10 @@ const props = defineProps({
         type: Set,
         default: () => new Set(),
     },
+    fieldTitles: {
+        type: Map,
+        default: () => new Map(),
+    },
 });
 
 const emits = defineEmits(["right-click", "drill-down"]);
@@ -217,7 +221,12 @@ const updatePosition = () => {
 };
 
 const breadcrumbs = computed(() =>
-    drillDownBreadcrumbs(drillQueries.value, props.chart.name, props.yesNoFields),
+    drillDownBreadcrumbs(
+        drillQueries.value,
+        props.chart.name,
+        props.yesNoFields,
+        props.fieldTitles,
+    ),
 );
 
 function onBreadcrumbClick(query, index) {

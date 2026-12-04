@@ -25,6 +25,13 @@ const (
 	// ErrorNameTooLong: a dataset's name is longer than 63 bytes, which
 	// Postgres cuts names to.
 	ErrorNameTooLong ErrorCode = "name_too_long"
+
+	// ErrorTableNotAllowed, ErrorColumnNotAllowed, ErrorSQLNotAllowed: a
+	// dataset on a restricted connection reads a table or column that is not
+	// listed for it, or has SQL of its own.
+	ErrorTableNotAllowed  ErrorCode = "table_not_allowed"
+	ErrorColumnNotAllowed ErrorCode = "column_not_allowed"
+	ErrorSQLNotAllowed    ErrorCode = "sql_not_allowed"
 )
 
 type ModelError struct {

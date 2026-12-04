@@ -40,7 +40,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         @click.stop
                                         @change="selectAll(db, table)"
                                     />
-                                    <span class="truncate">{{ table.name }}</span>
+                                    <span class="truncate">{{
+                                        table.title ? `${table.group} › ${table.title}` : table.name
+                                    }}</span>
                                 </DisclosureButton>
                                 <DisclosurePanel as="ul" class="ml-8 mt-1 space-y-1">
                                     <li
@@ -59,9 +61,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             "
                                         />
                                         <span class="flex-1 truncate text-sm text-gray-600">{{
-                                            column.name
+                                            column.title || column.name
                                         }}</span>
                                         <span
+                                            v-if="column.type"
                                             class="shrink-0 inline-flex items-center rounded-md bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-500"
                                         >
                                             {{ column.type }}

@@ -116,12 +116,16 @@ export function drillDownValuesFor(chartType, option, params) {
     return known[label];
 }
 
-function breadcrumbName(dimensions, chartName) {
+function breadcrumbName(dimensions, chartName, fieldTitles) {
     if (dimensions.length === 0) {
         return chartName;
     }
 
-    return dimensions.map((dimension) => dimension.split(".").at(-1)).join(", ");
+    const names = dimensions.map(
+        (dimension) => fieldTitles.get(dimension)?.title ?? dimension.split(".").at(-1),
+    );
+
+    return names.join(", ");
 }
 
 function filtersAddedSince(previous, query) {
@@ -157,14 +161,21 @@ function breadcrumbValue(filters, yesNoFields) {
     return unique.join(", ");
 }
 
-export function drillDownBreadcrumbs(trail, chartName, yesNoFields = new Set()) {
+// fieldTitles, from fieldTitles in dataModels.js, names each step's fields as
+// people named them; without it, by the field's own name.
+export function drillDownBreadcrumbs(
+    trail,
+    chartName,
+    yesNoFields = new Set(),
+    fieldTitles = new Map(),
+) {
     return trail.map((query, index) => {
         const previous = trail[index - 1];
         const added = filtersAddedSince(previous, query);
 
         return {
             query: query,
-            name: breadcrumbName(query.dimensions ?? [], chartName),
+            name: breadcrumbName(query.dimensions ?? [], chartName, fieldTitles),
             value: breadcrumbValue(added, yesNoFields),
         };
     });

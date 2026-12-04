@@ -34,13 +34,13 @@ func TestListFieldsForView(t *testing.T) {
 	sales := listView(t, view, ordersDataset(), storesDataset())
 
 	want := []Field{
-		{Key: "sales.country", Title: "Country", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"orders.country"}},
-		{Key: "sales.stores_id", Title: "Stores ID", Kind: FieldKindDimension, Type: FieldTypeNumber, IsPrimaryKey: true, Sources: []string{"stores.id"}},
-		{Key: "sales.stores_name", Title: "Store", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"stores.name"}},
-		{Key: "sales.stores_is_open", Title: "Stores Is Open", Kind: FieldKindDimension, Type: FieldTypeYesNo, Sources: []string{"stores.is_open"}},
-		{Key: "sales.profit", Title: "Profit", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum, Sources: []string{"orders.profit"}},
-		{Key: "sales.count", Title: "Orders", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"orders.count"}},
-		{Key: "sales.stores_count", Title: "Stores", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"stores.count"}},
+		{Key: "sales.country", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"orders.country"}},
+		{Key: "sales.stores_id", Kind: FieldKindDimension, Type: FieldTypeNumber, IsPrimaryKey: true, Sources: []string{"stores.id"}},
+		{Key: "sales.stores_name", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"stores.name"}},
+		{Key: "sales.stores_is_open", Kind: FieldKindDimension, Type: FieldTypeYesNo, Sources: []string{"stores.is_open"}},
+		{Key: "sales.profit", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum, Sources: []string{"orders.profit"}},
+		{Key: "sales.count", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"orders.count"}},
+		{Key: "sales.stores_count", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"stores.count"}},
 	}
 
 	if !reflect.DeepEqual(sales.Fields, want) {
@@ -49,10 +49,6 @@ func TestListFieldsForView(t *testing.T) {
 
 	if !sales.IsView {
 		t.Error("a view is not marked as a view")
-	}
-
-	if sales.Title != "Sales" {
-		t.Errorf("want title %q, got %q", "Sales", sales.Title)
 	}
 }
 

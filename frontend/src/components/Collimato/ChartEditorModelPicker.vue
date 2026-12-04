@@ -61,15 +61,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         selected ? 'font-semibold' : 'font-normal',
                                         'block truncate',
                                     ]"
+                                    :title="c.name"
                                     >{{ c.title || c.name }}</span
-                                >
-                                <span
-                                    v-if="showsName(c)"
-                                    :class="[
-                                        active ? 'text-indigo-200' : 'text-gray-400',
-                                        'block truncate text-xs',
-                                    ]"
-                                    >{{ c.name }}</span
                                 >
                                 <span
                                     v-if="selected"
@@ -94,7 +87,7 @@ import { t } from "@/i18n/index.js";
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/vue";
 import { CheckIcon, ChevronUpDownIcon } from "@heroicons/vue/20/solid";
 import { computed } from "vue";
-import { groupDataModels, groupTitle, showsName } from "@/utils/collimato/modelGroups.js";
+import { groupDataModels, groupTitle } from "@/utils/collimato/modelGroups.js";
 
 const props = defineProps({
     dataModels: {

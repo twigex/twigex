@@ -10,15 +10,20 @@ type Models struct {
 	// DatabaseTypes gives the kind of database of each connection, by
 	// connection ID. A query on a connection not listed cannot be built.
 	DatabaseTypes map[string]DatabaseType
+
+	// Restricted connections, by connection ID, are ones whose datasets may
+	// read only the tables and columns listed, and bring no SQL of their
+	// own. An application uses it for a database nobody set up for
+	// reporting, such as its own.
+	Restricted map[string]AllowedTables
 }
 
-type Dataset struct {
-	Name  string
-	Title string
+// AllowedTables lists the tables a restricted connection may read, each with
+// its columns.
+type AllowedTables map[string][]string
 
-	// Folder is where lists show the dataset, as the application names it,
-	// such as a folder's id. It has no effect on queries.
-	Folder string
+type Dataset struct {
+	Name string
 
 	Table        string
 	ConnectionID string
@@ -83,7 +88,6 @@ const (
 
 type Dimension struct {
 	Name         string
-	Title        string
 	Type         FieldType
 	SQL          string
 	IsPrimaryKey bool
@@ -104,7 +108,6 @@ const (
 
 type Measure struct {
 	Name   string
-	Title  string
 	Type   MeasureType
 	SQL    string
 	Format string
@@ -127,10 +130,8 @@ type Join struct {
 }
 
 type View struct {
-	Name   string
-	Title  string
-	Folder string
-	Parts  []ViewPart
+	Name  string
+	Parts []ViewPart
 }
 
 type ViewPart struct {

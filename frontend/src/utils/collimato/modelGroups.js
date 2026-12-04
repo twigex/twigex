@@ -96,21 +96,3 @@ export function modelMatches(model, search) {
 
     return texts.some((text) => (text ?? "").toLowerCase().includes(wanted));
 }
-
-function plainWords(text) {
-    return text
-        .toLowerCase()
-        .replace(/[_\s]+/g, " ")
-        .trim();
-}
-
-// showsName says whether a list should show a model's name under its title:
-// only when the title does not already say it, as "Store Regions" says
-// store_regions.
-export function showsName(model) {
-    if (!model.title) {
-        return false;
-    }
-
-    return plainWords(model.title) !== plainWords(model.name);
-}

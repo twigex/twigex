@@ -46,8 +46,8 @@ func TestBuildQueryDateFieldByDayInRange(t *testing.T) {
 	checkSQL(t, query, wantSQL, []any{"2025-03-01T00:00:00.000", "2025-04-01T00:00:00.000"})
 
 	wantColumns := []Column{
-		{Key: "events.happened_at", Title: "Happened", Kind: FieldKindDimension, Type: FieldTypeTime, DateStep: DateStepDay},
-		{Key: "events.count", Title: "Events", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount},
+		{Key: "events.happened_at", Kind: FieldKindDimension, Type: FieldTypeTime, DateStep: DateStepDay},
+		{Key: "events.count", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount},
 	}
 
 	if !slices.Equal(query.Columns, wantColumns) {

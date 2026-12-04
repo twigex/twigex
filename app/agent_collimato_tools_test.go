@@ -428,3 +428,33 @@ func TestQueryResultsShortenLongTextCells(t *testing.T) {
 func (*fakeChartEngine) Reads(context.Context, string, model.DataQuery) (model.QueryReads, error) {
 	return model.QueryReads{}, nil
 }
+
+func TestTheAgentFindsTwigexDataTablesByTheirProject(t *testing.T) {
+	twigexTables := []twigexDataTable{
+		{
+			name:    "AbCd_t1",
+			title:   "Campaigns",
+			group:   "Marketing",
+			columns: []twigexDataColumn{{name: "c1", title: "Budget", builderType: builderNumber}},
+		},
+		{name: "users", title: "Users", group: "People"},
+	}
+
+	listing := []*model.DatabaseTable{twigexDataListing(twigexTables)}
+
+	connections := agentDatabaseConnections(listing, "marketing")
+
+	if len(connections) != 1 || len(connections[0].Tables) != 1 {
+		t.Fatalf("want the one Marketing table found, got %+v", connections)
+	}
+
+	found := connections[0].Tables[0]
+
+	if found.Name != "AbCd_t1" || found.Title != "Campaigns" || found.Project != "Marketing" {
+		t.Errorf("want the table with its title and project, got %+v", found)
+	}
+
+	if len(found.Columns) != 1 || found.Columns[0] != `c1 "Budget" (number)` {
+		t.Errorf("want the column with its title, got %v", found.Columns)
+	}
+}

@@ -45,10 +45,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                         >
                             <div class="flex flex-col truncate">
                                 <div class="font-medium text-gray-900">
-                                    {{ measure.name.split(".")[1] }}
+                                    {{ labelOf(measure.name).title }}
                                 </div>
                                 <div class="text-xs text-gray-600">
-                                    {{ measure.name.split(".")[0] }}
+                                    {{ labelOf(measure.name).datasetTitle }}
                                 </div>
                             </div>
                             <button
@@ -94,10 +94,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                         >
                             <div class="flex flex-col truncate">
                                 <div class="font-medium text-gray-900">
-                                    {{ dimension.name.split(".")[1] }}
+                                    {{ labelOf(dimension.name).title }}
                                 </div>
                                 <div class="text-xs text-gray-600">
-                                    {{ dimension.name.split(".")[0] }}
+                                    {{ labelOf(dimension.name).datasetTitle }}
                                 </div>
                             </div>
                             <button
@@ -134,10 +134,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <div>
                                     <div class="flex flex-col truncate">
                                         <div class="font-medium text-gray-900">
-                                            {{ element.name.split(".")[1] }}
+                                            {{ labelOf(element.name).title }}
                                         </div>
                                         <div class="text-xs text-gray-600">
-                                            {{ element.name.split(".")[0] }}
+                                            {{ labelOf(element.name).datasetTitle }}
                                         </div>
                                     </div>
                                     <span class="isolate inline-flex rounded-md shadow-sm mt-1">
@@ -221,7 +221,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { t } from "@/i18n/index.js";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { Disclosure, DisclosureButton, DisclosurePanel } from "@headlessui/vue";
 import { ChevronUpIcon } from "@heroicons/vue/20/solid";
 import { XCircleIcon } from "@heroicons/vue/24/outline";
@@ -229,13 +229,20 @@ import draggable from "vuedraggable";
 import { ORDER_OPTIONS } from "@/utils/collimato/chartQuery.js";
 import MeasureDialog from "@/components/Collimato/Dialogs/MeasureDialog.vue";
 import DimensionDialog from "@/components/Collimato/Dialogs/DimensionDialog.vue";
+import { fieldTitleOf, fieldTitles } from "@/utils/collimato/dataModels.js";
 
-defineProps({
+const props = defineProps({
     dataModels: { type: Array, default: () => [] },
     measures: { type: Array, default: () => [] },
     dimensions: { type: Array, default: () => [] },
     orders: { type: Array, default: () => [] },
 });
+
+const titles = computed(() => fieldTitles(props.dataModels));
+
+function labelOf(key) {
+    return fieldTitleOf(titles.value, key);
+}
 
 defineEmits([
     "add-measure",

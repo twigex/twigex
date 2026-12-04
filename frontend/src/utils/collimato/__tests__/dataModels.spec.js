@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, it, expect } from "vitest";
-import { toDataModels } from "@/utils/collimato/dataModels.js";
+import { fieldTitleOf, fieldTitles, toDataModels } from "@/utils/collimato/dataModels.js";
 
 describe("toDataModels", () => {
     it("lists datasets with their dimensions and totals, each field named by its key", () => {
@@ -74,5 +74,34 @@ describe("toDataModels", () => {
 
         expect(toDataModels(fieldList, folders)[0].folder).toBe("Shop / Sales");
         expect(toDataModels(fieldList)[0].folder).toBe("");
+    });
+});
+
+describe("fieldTitles", () => {
+    const dataModels = [
+        {
+            name: "MPFsps_tc079",
+            title: "Budget",
+            dimensions: [{ name: "MPFsps_tc079.c46aa", title: "Category" }],
+            measures: [{ name: "MPFsps_tc079.count", title: "Count" }],
+        },
+    ];
+
+    it("names a field and its dataset by their titles", () => {
+        const titles = fieldTitles(dataModels);
+
+        expect(fieldTitleOf(titles, "MPFsps_tc079.c46aa")).toEqual({
+            title: "Category",
+            datasetTitle: "Budget",
+        });
+    });
+
+    it("falls back to the key's parts for a field it does not know", () => {
+        const titles = fieldTitles(dataModels);
+
+        expect(fieldTitleOf(titles, "orders.revenue")).toEqual({
+            title: "revenue",
+            datasetTitle: "orders",
+        });
     });
 });

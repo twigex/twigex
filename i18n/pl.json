@@ -756,6 +756,34 @@
     "translation": "Ktoś inny jednocześnie zmienił te modele danych. Spróbuj ponownie."
   },
   {
+    "id": "datamodel.not_found",
+    "translation": "Model danych nie istnieje."
+  },
+  {
+    "id": "datamodel.table_not_found",
+    "translation": "Tabeli modelu danych nie ma już w jego połączeniu."
+  },
+  {
+    "id": "datamodel.column_not_found",
+    "translation": "Tabela nie ma kolumny o tej nazwie, z której można utworzyć pole: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.join_other_connection",
+    "translation": "Złączyć można tylko zbiory danych z tego samego połączenia."
+  },
+  {
+    "id": "datamodel.join_not_found",
+    "translation": "Zbiór danych nie ma złączenia z tym zbiorem danych."
+  },
+  {
+    "id": "datamodel.join_used_by_view",
+    "translation": "Z tego złączenia korzysta widok, więc nie można go usunąć: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.model_has_errors",
+    "translation": "Model danych by nie działał: {{.Detail}}"
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Dwa pola w tym modelu danych mają tę samą nazwę. Nadaj każdemu polu własną nazwę."
   },
@@ -1194,6 +1222,22 @@
   {
     "id": "collimato.forbidden",
     "translation": "Nie masz uprawnień dostępu do tego obszaru roboczego."
+  },
+  {
+    "id": "collimato.twigex_data_failed",
+    "translation": "Nie udało się odczytać danych Twigex. Spróbuj ponownie."
+  },
+  {
+    "id": "collimato.twigex_data.disabled",
+    "translation": "Dane Twigex są wyłączone na tym serwerze."
+  },
+  {
+    "id": "collimato.twigex_data.forbidden",
+    "translation": "Zbiory danych możesz tworzyć tylko z projektów, których jesteś administratorem, lub z tabel, których ten obszar roboczy już używa, chyba że administrator systemu pozwoli mu używać wszystkich projektów."
+  },
+  {
+    "id": "collimato.twigex_data.not_allowed",
+    "translation": "Dane Twigex pozwalają tylko na własne kolumny, bez własnego SQL: {{.Detail}}"
   },
   {
     "id": "collimato.folder.invalid_name",

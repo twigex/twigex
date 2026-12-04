@@ -26,10 +26,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <span class="sr-only">{{ typeLabel }}</span>
             </span>
             <span class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate">{{ model.title }}</span>
-                <span v-if="showsName(model)" class="truncate text-xs font-normal text-gray-400">{{
-                    model.name
-                }}</span>
+                <span class="truncate" :title="model.name">{{ model.title }}</span>
             </span>
             <ExclamationTriangleIcon
                 v-if="warning"
@@ -59,7 +56,6 @@ import {
     TrashIcon,
 } from "@heroicons/vue/24/outline";
 import { t } from "@/i18n/index.js";
-import { showsName } from "@/utils/collimato/modelGroups.js";
 
 const props = defineProps({
     model: { type: Object, required: true },

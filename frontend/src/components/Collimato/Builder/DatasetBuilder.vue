@@ -232,13 +232,15 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     </p>
                                 </div>
 
-                                <!-- Custom dimensions -->
-                                <div>
+                                <!-- Custom dimensions: none can be added on Twigex data,
+                                     but ones already there stay in sight. -->
+                                <div v-if="!isTwigexData || customDimensions.length > 0">
                                     <div class="flex items-center justify-between">
                                         <h3 class="text-sm font-semibold text-gray-900">
                                             {{ t("collimato.builder.custom_dimensions") }}
                                         </h3>
                                         <button
+                                            v-if="!isTwigexData"
                                             type="button"
                                             class="text-sm font-medium text-indigo-600 hover:text-indigo-500"
                                             @click="addCustomDim"
@@ -426,7 +428,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         </button>
                                     </div>
                                     <p class="mb-2 text-xs text-gray-500">
-                                        {{ t("collimato.builder.custom_measures_help") }}
+                                        {{
+                                            isTwigexData
+                                                ? t("collimato.builder.custom_measures_twigex_help")
+                                                : t("collimato.builder.custom_measures_help")
+                                        }}
                                     </p>
 
                                     <div
@@ -538,7 +544,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             <div class="col-span-3">
                                                 <BaseSelect
                                                     v-model="j.target"
-                                                    :options="availableJoinDatasets"
+                                                    :options="joinDatasetOptions"
                                                     :placeholder="
                                                         t('collimato.builder.target_dataset')
                                                     "
@@ -657,7 +663,11 @@ const cellInputClass =
 
 const dimensionTypes = ["string", "number", "time", "boolean"];
 const measureTypes = ["sum", "avg", "min", "max", "countDistinct", "count"];
-const customMeasureTypes = ["number", "sum", "avg", "min", "max", "countDistinct"];
+// Twigex data allows no SQL of its own, so its only custom measures are
+// formulas over other measures.
+const customMeasureTypes = computed(() =>
+    isTwigexData.value ? ["number"] : ["number", "sum", "avg", "min", "max", "countDistinct"],
+);
 const relationshipOptions = computed(() => [
     {
         value: "many_to_one",
@@ -669,6 +679,8 @@ const relationshipOptions = computed(() => [
     },
     { value: "one_to_one", label: t.value("collimato.builder.rel_one_to_one") },
 ]);
+
+const TWIGEX_DATA = "twigex";
 
 const databases = ref([]); // [{ database: connId, name: label, tables: [...] }]
 const connectionId = ref("");
@@ -702,10 +714,31 @@ const tablesForConnection = computed(() => {
 
     return db ? db.tables : [];
 });
-const tableOptions = computed(() => tablesForConnection.value.map((tbl) => tbl.name));
-const columnOptions = computed(() => columns.value.map((c) => c.name));
+const isTwigexData = computed(() => connectionId.value === TWIGEX_DATA);
+
+// A table of Twigex data shows as its project names it, such as
+// "Marketing › Tasks"; a database's tables by their own names.
+const tableOptions = computed(() =>
+    tablesForConnection.value.map((tbl) => ({
+        value: tbl.name,
+        label: tbl.title ? `${tbl.group} › ${tbl.title}` : tbl.name,
+    })),
+);
+// A column shows by its title where the table has one, as a project's columns
+// do; the value stays the column's name.
+const columnOptions = computed(() =>
+    columns.value.map((c) => ({ value: c.name, label: c.title || c.name })),
+);
 const availableJoinDatasets = computed(() =>
     props.existingDatasets.filter((d) => d.name !== datasetName.value).map((d) => d.name),
+);
+
+const joinDatasetOptions = computed(() =>
+    availableJoinDatasets.value.map((name) => {
+        const dataset = props.existingDatasets.find((d) => d.name === name);
+
+        return { value: name, label: dataset?.model?.title || name };
+    }),
 );
 
 // targetColumns gives the joined dataset's table columns, from its saved model,
@@ -718,7 +751,9 @@ function targetColumns(targetName) {
     const db = databases.value.find((d) => d.database === target.model.connection_id);
     const tbl = db?.tables.find((t) => t.name === target.model.sql_table);
 
-    return tbl ? tbl.columns.map((c) => c.name) : null;
+    if (!tbl) return null;
+
+    return tbl.columns.map((c) => ({ value: c.name, label: c.title || c.name }));
 }
 
 function onJoinTargetChange(j) {
@@ -780,7 +815,7 @@ function loadColumnsForTable() {
         include: true,
         primaryKey: c.name === "id",
         public: false,
-        title: "",
+        title: c.title || "",
     }));
 }
 
@@ -800,6 +835,23 @@ function onTableChange() {
     // cannot have: archive.regions becomes archive_regions.
     if (!isEdit.value) datasetName.value = tableName.value.replaceAll(".", "_");
     loadColumnsForTable();
+    suggestTitleAndFolder();
+}
+
+// suggestTitleAndFolder fills in what a table of Twigex data already says:
+// its title, and its project's folder when there is one at the top.
+function suggestTitleAndFolder() {
+    const tbl = tablesForConnection.value.find((t) => t.name === tableName.value);
+
+    if (!tbl?.title || isEdit.value) return;
+
+    if (!datasetTitle.value) datasetTitle.value = tbl.title;
+
+    const projectFolder = props.folders.find(
+        (folder) => !folder.parent_id && folder.name.toLowerCase() === tbl.group.toLowerCase(),
+    );
+
+    if (!datasetFolder.value && projectFolder) datasetFolder.value = projectFolder.id;
 }
 
 function addMeasure() {

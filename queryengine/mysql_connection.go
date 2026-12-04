@@ -54,6 +54,12 @@ func (connector *Connector) mysqlConfig(settings ConnectionSettings) (*mysql.Con
 	config := mysql.NewConfig()
 	config.Net = connector.mysqlNetwork
 	config.Addr = net.JoinHostPort(settings.Host, settings.Port)
+
+	if settings.Socket != "" {
+		config.Net = "unix"
+		config.Addr = settings.Socket
+	}
+
 	config.User = settings.User
 	config.Passwd = settings.Password
 	config.DBName = settings.Database

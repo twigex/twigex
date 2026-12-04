@@ -98,14 +98,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             aria-hidden="true"
                                         />
                                         <span class="flex min-w-0 flex-1 flex-col">
-                                            <span class="truncate">{{
+                                            <span class="truncate" :title="table.name">{{
                                                 table.title || table.name
                                             }}</span>
-                                            <span
-                                                v-if="showsName(table)"
-                                                class="truncate text-xs text-gray-400"
-                                                >{{ table.name }}</span
-                                            >
                                         </span>
                                         <CheckIcon
                                             v-if="selectedFilter.table?.name === table.name"
@@ -270,12 +265,7 @@ import { t } from "@/i18n/index.js";
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from "@headlessui/vue";
 import { CheckIcon, XMarkIcon, MagnifyingGlassIcon } from "@heroicons/vue/20/solid";
 import { CircleStackIcon } from "@heroicons/vue/24/outline";
-import {
-    groupDataModels,
-    groupTitle,
-    modelMatches,
-    showsName,
-} from "@/utils/collimato/modelGroups.js";
+import { groupDataModels, groupTitle, modelMatches } from "@/utils/collimato/modelGroups.js";
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
