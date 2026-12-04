@@ -580,6 +580,7 @@ type MigrationStore interface {
 
 type WorkspaceStore interface {
 	ConvertTaskDatesToDays() error
+	MatchProjectTablesCollation() ([]string, error)
 	RenameTaskAndKanbanSectionTx(workspaceID, tableID, taskID, field, newName, oldName, linkedTableName, linkedTableID string) error
 	CreateTask(workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error)
 	SyncTaskKanban(workspaceID, tableID, taskID string, selects map[string]string, task map[string]interface{}) error
