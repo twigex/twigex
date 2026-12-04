@@ -6,6 +6,7 @@ package collimato
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/queryengine"
@@ -18,11 +19,11 @@ func answerModels() queryengine.Models {
 		ConnectionID: "connection-1",
 		Dimensions: []queryengine.Dimension{
 			{Name: "id", Type: queryengine.FieldTypeNumber, SQL: "id", IsPrimaryKey: true},
-			{Name: "ordered_at", Title: "Order date", Type: queryengine.FieldTypeTime, SQL: "ordered_at"},
+			{Name: "ordered_at", Type: queryengine.FieldTypeTime, SQL: "ordered_at"},
 			{Name: "country", Type: queryengine.FieldTypeText, SQL: "country"},
 		},
 		Measures: []queryengine.Measure{
-			{Name: "count", Title: "Orders", Type: queryengine.MeasureCount},
+			{Name: "count", Type: queryengine.MeasureCount},
 			{Name: "revenue", Type: queryengine.MeasureSum, SQL: "amount"},
 		},
 		Joins: []queryengine.Join{
@@ -68,6 +69,17 @@ func answerModels() queryengine.Models {
 	}
 }
 
+func answerLabels() Labels {
+	labels := Labels{
+		fieldTitles: map[string]string{
+			"orders.ordered_at": "Order date",
+			"orders.count":      "Orders",
+		},
+	}
+
+	return labels
+}
+
 func findDatasetFields(t *testing.T, fieldList FieldList, name string) DatasetFields {
 	t.Helper()
 
@@ -84,7 +96,7 @@ func findDatasetFields(t *testing.T, fieldList FieldList, name string) DatasetFi
 
 func TestFieldListForDataset(t *testing.T) {
 	models := answerModels()
-	fieldList := FieldListFor(models, queryengine.ListFields(models))
+	fieldList := FieldListFor(models, queryengine.ListFields(models), answerLabels())
 
 	orders := findDatasetFields(t, fieldList, "orders")
 
@@ -117,7 +129,7 @@ func TestFieldListForDataset(t *testing.T) {
 
 func TestFieldListGroupsJoinedDatasets(t *testing.T) {
 	models := answerModels()
-	fieldList := FieldListFor(models, queryengine.ListFields(models))
+	fieldList := FieldListFor(models, queryengine.ListFields(models), answerLabels())
 
 	orders := findDatasetFields(t, fieldList, "orders")
 	stores := findDatasetFields(t, fieldList, "stores")
@@ -136,7 +148,7 @@ func TestFieldListGroupsJoinedDatasets(t *testing.T) {
 func TestFieldListLeavesOutModelsWithErrors(t *testing.T) {
 	models := answerModels()
 	engineFieldList := queryengine.ListFields(models)
-	fieldList := FieldListFor(models, engineFieldList)
+	fieldList := FieldListFor(models, engineFieldList, answerLabels())
 
 	for _, dataset := range fieldList.Datasets {
 		if dataset.Name == "returns" {
@@ -177,19 +189,21 @@ func TestModelsThatMayComeBack(t *testing.T) {
 func TestAnswerFor(t *testing.T) {
 	result := queryengine.Result{
 		Columns: []queryengine.Column{
-			{Key: "orders.ordered_at", Title: "Order date", Kind: queryengine.FieldKindDimension, Type: queryengine.FieldTypeTime, DateStep: queryengine.DateStepMonth},
-			{Key: "stores.is_open", Title: "Is Open", Kind: queryengine.FieldKindDimension, Type: queryengine.FieldTypeYesNo},
-			{Key: "orders.revenue", Title: "Revenue", Kind: queryengine.FieldKindMeasure, Type: queryengine.FieldTypeNumber},
+			{Key: "orders.ordered_at", Kind: queryengine.FieldKindDimension, Type: queryengine.FieldTypeTime, DateStep: queryengine.DateStepMonth},
+			{Key: "stores.is_open", Kind: queryengine.FieldKindDimension, Type: queryengine.FieldTypeYesNo},
+			{Key: "orders.revenue", Kind: queryengine.FieldKindMeasure, Type: queryengine.FieldTypeNumber},
+			{Key: "sales.count", Kind: queryengine.FieldKindMeasure, Type: queryengine.FieldTypeNumber},
 		},
 		Rows: []map[string]any{
-			{"orders.ordered_at": "2025-11-01T00:00:00Z", "stores.is_open": true, "orders.revenue": 43412.27},
+			{"orders.ordered_at": "2025-11-01T00:00:00Z", "stores.is_open": true, "orders.revenue": 43412.27, "sales.count": 12},
 		},
 		DateRanges: []queryengine.ResolvedDateRange{
 			{Field: "orders.ordered_at", Start: "2025-01-01T00:00:00Z", End: "2025-12-31T23:59:59.999Z"},
 		},
 	}
 
-	answer := AnswerFor(result, answerModels())
+	models := answerModels()
+	answer := AnswerFor(result, queryengine.ListFields(models), answerLabels())
 
 	encoded, err := json.Marshal(answer)
 	if err != nil {
@@ -199,8 +213,9 @@ func TestAnswerFor(t *testing.T) {
 	want := `{"columns":[` +
 		`{"key":"orders.ordered_at","title":"Order date","fullTitle":"Orders Order date","kind":"dimension","type":"time","dateStep":"month"},` +
 		`{"key":"stores.is_open","title":"Is Open","fullTitle":"Stores Is Open","kind":"dimension","type":"boolean"},` +
-		`{"key":"orders.revenue","title":"Revenue","fullTitle":"Orders Revenue","kind":"measure","type":"number"}],` +
-		`"rows":[{"orders.ordered_at":"2025-11-01T00:00:00Z","orders.revenue":43412.27,"stores.is_open":true}],` +
+		`{"key":"orders.revenue","title":"Revenue","fullTitle":"Orders Revenue","kind":"measure","type":"number"},` +
+		`{"key":"sales.count","title":"Orders","fullTitle":"Sales Orders","kind":"measure","type":"number"}],` +
+		`"rows":[{"orders.ordered_at":"2025-11-01T00:00:00Z","orders.revenue":43412.27,"sales.count":12,"stores.is_open":true}],` +
 		`"dateRanges":[{"field":"orders.ordered_at","start":"2025-01-01T00:00:00Z","end":"2025-12-31T23:59:59.999Z"}]}`
 
 	if string(encoded) != want {
@@ -209,7 +224,7 @@ func TestAnswerFor(t *testing.T) {
 }
 
 func TestAnswerForNoRowsHasEmptyLists(t *testing.T) {
-	answer := AnswerFor(queryengine.Result{Rows: []map[string]any{}}, answerModels())
+	answer := AnswerFor(queryengine.Result{Rows: []map[string]any{}}, queryengine.FieldList{}, Labels{})
 
 	encoded, err := json.Marshal(answer)
 	if err != nil {
@@ -219,5 +234,69 @@ func TestAnswerForNoRowsHasEmptyLists(t *testing.T) {
 	want := `{"columns":[],"rows":[],"dateRanges":[]}`
 	if string(encoded) != want {
 		t.Errorf("want %s, got %s", want, encoded)
+	}
+}
+
+// A prefixed part of a view shows which dataset each field comes from by the
+// dataset's title, also for datasets with generated names.
+func TestPrefixedViewFieldsStartWithTheirDatasetsTitle(t *testing.T) {
+	orders := queryengine.Dataset{
+		Name: "orders", Table: "orders", ConnectionID: "c1",
+		Dimensions: []queryengine.Dimension{
+			{Name: "id", Type: queryengine.FieldTypeText, SQL: "id", IsPrimaryKey: true, IsHidden: true},
+			{Name: "order_date", Type: queryengine.FieldTypeText, SQL: "order_date"},
+			{Name: "client_id", Type: queryengine.FieldTypeText, SQL: "client_id"},
+		},
+		Joins: []queryengine.Join{{OtherDataset: "AbCd_t1", Relationship: queryengine.ManyToOne, Column: "client_id", OtherColumn: "id"}},
+	}
+
+	clients := queryengine.Dataset{
+		Name: "AbCd_t1", Table: "clients", ConnectionID: "c1",
+		Dimensions: []queryengine.Dimension{
+			{Name: "id", Type: queryengine.FieldTypeText, SQL: "id", IsPrimaryKey: true, IsHidden: true},
+			{Name: "name", Type: queryengine.FieldTypeText, SQL: "name"},
+		},
+		Measures: []queryengine.Measure{
+			{Name: "count", Type: queryengine.MeasureCount},
+			{Name: "clients", Type: queryengine.MeasureCount},
+		},
+	}
+
+	order := queryengine.Dataset{Name: "order", Table: "order_table", ConnectionID: "c1",
+		Dimensions: []queryengine.Dimension{{Name: "date", Type: queryengine.FieldTypeText, SQL: "date"}}}
+
+	view := queryengine.View{
+		Name: "crm",
+		Parts: []queryengine.ViewPart{
+			{Path: []string{"orders"}, ChosenFields: []string{"order_date"}},
+			{Path: []string{"orders", "AbCd_t1"}, ChosenFields: []string{"name", "count", "clients"}, AddPrefix: true},
+		},
+	}
+
+	labels := Labels{
+		modelTitles: map[string]string{"AbCd_t1": "Clients"},
+		fieldTitles: map[string]string{
+			"AbCd_t1.name":    "Name",
+			"AbCd_t1.clients": "Clients total",
+		},
+	}
+
+	models := queryengine.Models{Datasets: []queryengine.Dataset{orders, clients, order}, Views: []queryengine.View{view}}
+	fieldList := FieldListFor(models, queryengine.ListFields(models), labels)
+
+	titles := []string{}
+	for _, dataset := range fieldList.Datasets {
+		if dataset.Name != "crm" {
+			continue
+		}
+
+		for _, field := range dataset.Fields {
+			titles = append(titles, field.Title)
+		}
+	}
+
+	want := []string{"Order Date", "Clients Name", "Clients Count", "Clients total"}
+	if !slices.Equal(titles, want) {
+		t.Errorf("want %v, got %v", want, titles)
 	}
 }

@@ -203,6 +203,16 @@ const collimatoService = {
         });
     },
 
+    // twigexData says whether the workspace may model Twigex's own data:
+    // { enabled, granted, can_grant }.
+    twigexData(workspaceId) {
+        return axios.get(`/collimato/workspaces/${workspaceId}/twigex-data`);
+    },
+
+    setTwigexDataGrant(workspaceId, granted) {
+        return axios.put(`/collimato/workspaces/${workspaceId}/twigex-data`, { granted });
+    },
+
     folders(workspaceId) {
         return axios.get(`/collimato/workspaces/${workspaceId}/folders`);
     },

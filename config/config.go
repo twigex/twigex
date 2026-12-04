@@ -231,6 +231,7 @@ func modelContextTokens(value string) map[string]int {
 func (c *ConfigStore) loadFeatureFlags() {
 	setBool(&c.Config.FeatureFlags.KnowledgeGraph, "TWIGEX_FEATURE_KNOWLEDGE_GRAPH")
 	setBool(&c.Config.FeatureFlags.Agents, "TWIGEX_FEATURE_AGENTS")
+	setBool(&c.Config.FeatureFlags.TwigexData, "TWIGEX_FEATURE_TWIGEX_DATA")
 }
 
 func (c *ConfigStore) loadLDAPSettings() {

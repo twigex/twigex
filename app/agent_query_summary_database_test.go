@@ -54,7 +54,7 @@ func (engine *databaseEngine) Query(ctx context.Context, _ string, query model.D
 		return nil, err
 	}
 
-	answer := collimato.AnswerFor(result, engine.models)
+	answer := collimato.AnswerFor(result, queryengine.ListFields(engine.models), collimato.Labels{})
 
 	return &answer, nil
 }
@@ -76,7 +76,7 @@ func (engine *databaseEngine) Reads(_ context.Context, _ string, query model.Dat
 // FieldList is what the engine adapter lists for a workspace.
 func (engine *databaseEngine) FieldList(context.Context, string) (*collimato.FieldList, error) {
 	engineFieldList := queryengine.ListFields(engine.models)
-	fieldList := collimato.FieldListFor(engine.models, engineFieldList)
+	fieldList := collimato.FieldListFor(engine.models, engineFieldList, collimato.Labels{})
 
 	return &fieldList, nil
 }

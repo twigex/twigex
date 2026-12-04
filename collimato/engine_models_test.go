@@ -78,7 +78,7 @@ func TestEngineModelsConvertsDataset(t *testing.T) {
 	wantDimensions := []queryengine.Dimension{
 		{Name: "id", Type: queryengine.FieldTypeNumber, SQL: "id", IsPrimaryKey: true, IsHidden: true},
 		{Name: "code", Type: queryengine.FieldTypeText, SQL: "code", IsPrimaryKey: true},
-		{Name: "ordered_at", Title: "Order date", Type: queryengine.FieldTypeTime, SQL: "ordered_at"},
+		{Name: "ordered_at", Type: queryengine.FieldTypeTime, SQL: "ordered_at"},
 		{Name: "is_paid", Type: queryengine.FieldTypeYesNo, SQL: "is_paid"},
 	}
 
@@ -87,7 +87,7 @@ func TestEngineModelsConvertsDataset(t *testing.T) {
 	}
 
 	wantMeasures := []queryengine.Measure{
-		{Name: "count", Title: "Orders", Type: queryengine.MeasureCount},
+		{Name: "count", Type: queryengine.MeasureCount},
 		{Name: "profit", Type: queryengine.MeasureSum, SQL: "amount - cost"},
 		{Name: "customers", Type: queryengine.MeasureCountDistinct, SQL: "customer_id"},
 		{Name: "margin", Type: queryengine.MeasureFormula, SQL: "SUM({DATASET}.amount)", Format: "percent"},
@@ -236,7 +236,7 @@ func TestTitleAndFolderReachTheFieldList(t *testing.T) {
 		"folder_id": "folder-marketing",
 		"sql_table": "AbCd_t3f2",
 		"connection_id": "connection-1",
-		"dimensions": [{"name": "name", "sql": "name", "type": "string"}],
+		"dimensions": [{"name": "name", "sql": "name", "type": "string", "title": "Task name"}],
 		"measures": [{"name": "count", "type": "count"}]
 	}`
 
@@ -261,7 +261,7 @@ func TestTitleAndFolderReachTheFieldList(t *testing.T) {
 	}
 
 	models, _ := EngineModels(files)
-	fieldList := FieldListFor(models, queryengine.ListFields(models))
+	fieldList := FieldListFor(models, queryengine.ListFields(models), LabelsOf(files))
 
 	got := make(map[string]DatasetFields)
 	for _, datasetFields := range fieldList.Datasets {
@@ -273,8 +273,13 @@ func TestTitleAndFolderReachTheFieldList(t *testing.T) {
 		t.Errorf("want dataset titled Tasks in folder-marketing, got %q in %q", tasks.Title, tasks.FolderID)
 	}
 
-	if tasks.Fields[0].FullTitle != "Tasks Name" {
+	if tasks.Fields[0].FullTitle != "Tasks Task name" {
 		t.Errorf("want the field's full title to start with the dataset's title, got %q", tasks.Fields[0].FullTitle)
+	}
+
+	overviewName := got["overview"].Fields[0]
+	if overviewName.Title != "Task name" {
+		t.Errorf("want a view's field titled as its dataset field, got %q", overviewName.Title)
 	}
 
 	overview := got["overview"]

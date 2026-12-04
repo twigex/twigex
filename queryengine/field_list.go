@@ -14,8 +14,6 @@ type FieldList struct {
 
 type SourceFields struct {
 	Name   string
-	Title  string
-	Folder string
 	IsView bool
 	Fields []Field
 	Errors []ModelError
@@ -29,10 +27,9 @@ const (
 )
 
 type Field struct {
-	Key   string
-	Title string
-	Kind  FieldKind
-	Type  FieldType
+	Key  string
+	Kind FieldKind
+	Type FieldType
 
 	// MeasureType is how a measure adds rows up. Empty for a dimension.
 	MeasureType MeasureType
@@ -53,7 +50,7 @@ func ListFields(models Models) FieldList {
 
 	sortedDatasets := sortDatasetsByName(models.Datasets)
 	for _, dataset := range sortedDatasets {
-		datasetErrors := checkDataset(dataset, checked.datasetsByName, checked.duplicateNames)
+		datasetErrors := checkDataset(dataset, checked)
 		datasetFields := listDatasetFields(dataset, datasetErrors)
 
 		list.Sources = append(list.Sources, datasetFields)
@@ -124,8 +121,6 @@ func (builder *queryBuilder) listedField(source SourceFields, key string) (reque
 func listDatasetFields(dataset Dataset, datasetErrors []ModelError) SourceFields {
 	datasetFields := SourceFields{
 		Name:   dataset.Name,
-		Title:  titleOrMadeFromName(dataset.Title, dataset.Name),
-		Folder: dataset.Folder,
 		Errors: datasetErrors,
 	}
 
@@ -139,23 +134,22 @@ func listDatasetFields(dataset Dataset, datasetErrors []ModelError) SourceFields
 		}
 
 		key := dataset.Name + "." + dimension.Name
-		datasetFields.Fields = append(datasetFields.Fields, listedDimension(key, dimension.Name, dimension))
+		datasetFields.Fields = append(datasetFields.Fields, listedDimension(key, dimension))
 	}
 
 	for _, measure := range dataset.Measures {
 		key := dataset.Name + "." + measure.Name
-		datasetFields.Fields = append(datasetFields.Fields, listedMeasure(key, measure.Name, measure))
+		datasetFields.Fields = append(datasetFields.Fields, listedMeasure(key, measure))
 	}
 
 	return datasetFields
 }
 
 // listedDimension and listedMeasure describe a field for the field list,
-// under the key and name it is listed with: its own, or a view's.
-func listedDimension(key string, name string, dimension Dimension) Field {
+// under the key it is listed with: its own, or a view's.
+func listedDimension(key string, dimension Dimension) Field {
 	field := Field{
 		Key:          key,
-		Title:        titleOrMadeFromName(dimension.Title, name),
 		Kind:         FieldKindDimension,
 		Type:         dimension.Type,
 		IsPrimaryKey: dimension.IsPrimaryKey,
@@ -164,10 +158,9 @@ func listedDimension(key string, name string, dimension Dimension) Field {
 	return field
 }
 
-func listedMeasure(key string, name string, measure Measure) Field {
+func listedMeasure(key string, measure Measure) Field {
 	field := Field{
 		Key:         key,
-		Title:       titleOrMadeFromName(measure.Title, name),
 		Kind:        FieldKindMeasure,
 		Type:        FieldTypeNumber,
 		MeasureType: measure.Type,
@@ -183,6 +176,7 @@ type checkedModels struct {
 	viewsByName    map[string]View
 	duplicateNames map[string]bool
 	brokenDatasets map[string]bool
+	restricted     map[string]AllowedTables
 }
 
 func checkModels(models Models) checkedModels {
@@ -191,6 +185,7 @@ func checkModels(models Models) checkedModels {
 		viewsByName:    make(map[string]View),
 		duplicateNames: findDuplicateNames(models),
 		brokenDatasets: make(map[string]bool),
+		restricted:     models.Restricted,
 	}
 
 	for _, view := range models.Views {
@@ -198,7 +193,7 @@ func checkModels(models Models) checkedModels {
 	}
 
 	for _, dataset := range models.Datasets {
-		datasetErrors := checkDataset(dataset, checked.datasetsByName, checked.duplicateNames)
+		datasetErrors := checkDataset(dataset, checked)
 		if len(datasetErrors) > 0 {
 			checked.brokenDatasets[dataset.Name] = true
 		}
@@ -207,10 +202,10 @@ func checkModels(models Models) checkedModels {
 	return checked
 }
 
-func checkDataset(dataset Dataset, datasetsByName map[string]Dataset, duplicateNames map[string]bool) []ModelError {
+func checkDataset(dataset Dataset, checked checkedModels) []ModelError {
 	var modelErrors []ModelError
 
-	if duplicateNames[dataset.Name] {
+	if checked.duplicateNames[dataset.Name] {
 		modelError := ModelError{Code: ErrorDuplicateName, Source: dataset.Name}
 		modelErrors = append(modelErrors, modelError)
 	}
@@ -237,12 +232,15 @@ func checkDataset(dataset Dataset, datasetsByName map[string]Dataset, duplicateN
 	}
 
 	for _, join := range dataset.Joins {
-		_, targetExists := datasetsByName[join.OtherDataset]
+		_, targetExists := checked.datasetsByName[join.OtherDataset]
 		if !targetExists {
 			modelError := ModelError{Code: ErrorUnknownJoinTarget, Source: dataset.Name, Field: join.OtherDataset}
 			modelErrors = append(modelErrors, modelError)
 		}
 	}
+
+	restrictedErrors := checkRestrictedDataset(dataset, checked)
+	modelErrors = append(modelErrors, restrictedErrors...)
 
 	return modelErrors
 }
@@ -296,12 +294,4 @@ func sortViewsByName(views []View) []View {
 	})
 
 	return sorted
-}
-
-func titleOrMadeFromName(title string, name string) string {
-	if title != "" {
-		return title
-	}
-
-	return MakeTitle(name)
 }

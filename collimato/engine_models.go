@@ -106,8 +106,6 @@ func datasetFromBuilderModel(builderModel string) (queryengine.Dataset, error) {
 
 	dataset := queryengine.Dataset{
 		Name:         saved.Name,
-		Title:        saved.Title,
-		Folder:       saved.FolderID,
 		Table:        saved.SqlTable,
 		ConnectionID: saved.ConnectionID,
 	}
@@ -154,7 +152,6 @@ func dimensionFromBuilder(saved model.DatasetDimension) (queryengine.Dimension, 
 
 	dimension := queryengine.Dimension{
 		Name:         saved.Name,
-		Title:        saved.Title,
 		Type:         fieldType,
 		SQL:          saved.SQL,
 		IsPrimaryKey: saved.PrimaryKey,
@@ -172,7 +169,6 @@ func measureFromBuilder(saved model.DatasetMeasure) (queryengine.Measure, error)
 
 	measure := queryengine.Measure{
 		Name:   saved.Name,
-		Title:  saved.Title,
 		Type:   measureType,
 		SQL:    saved.SQL,
 		Format: saved.Format,
@@ -205,9 +201,7 @@ func viewFromBuilderModel(builderModel string) (queryengine.View, error) {
 	}
 
 	view := queryengine.View{
-		Name:   saved.Name,
-		Title:  saved.Title,
-		Folder: saved.FolderID,
+		Name: saved.Name,
 	}
 
 	for _, savedPart := range saved.Parts {

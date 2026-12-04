@@ -98,7 +98,9 @@ func NewApp() *App {
 		Store:       *st,
 	}
 
-	a.QueryEngine = newEngineAdapter(a.Store.Collimato, a.decryptConnectionPassword, engineConnector)
+	engine := newEngineAdapter(a.Store.Collimato, a.decryptConnectionPassword, engineConnector)
+	engine.twigexData = appTwigexData{app: a}
+	a.QueryEngine = engine
 
 	if err := a.LoadSystemSettings(); err != nil {
 		tlog.Errorw("Failed to load system settings", "error", err)

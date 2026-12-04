@@ -20,9 +20,10 @@ var builderMeasureTypes = map[queryengine.MeasureType]string{
 	queryengine.MeasureFormula:       "number",
 }
 
-// FieldListFor writes the engine's field list for the browser. A dataset or
-// view with errors is left out; ModelErrors lists it.
-func FieldListFor(models queryengine.Models, engineFieldList queryengine.FieldList) FieldList {
+// FieldListFor writes the engine's field list for the browser, with
+// Twigex's titles and folders. A dataset or view with errors is left out;
+// ModelErrors lists it.
+func FieldListFor(models queryengine.Models, engineFieldList queryengine.FieldList, labels Labels) FieldList {
 	joinGroups := joinGroupNumbers(models)
 
 	fieldList := FieldList{Datasets: []DatasetFields{}}
@@ -32,20 +33,24 @@ func FieldListFor(models queryengine.Models, engineFieldList queryengine.FieldLi
 			continue
 		}
 
+		datasetTitle := labels.modelTitle(dataset.Name)
+
 		datasetFields := DatasetFields{
 			Name:      dataset.Name,
-			Title:     dataset.Title,
-			FolderID:  dataset.Folder,
+			Title:     datasetTitle,
+			FolderID:  labels.folderIDs[dataset.Name],
 			IsView:    dataset.IsView,
 			JoinGroup: joinGroups[dataset.Name],
 			Fields:    []Field{},
 		}
 
 		for _, engineField := range dataset.Fields {
+			title := labels.fieldTitle(engineField)
+
 			field := Field{
 				Key:          engineField.Key,
-				Title:        engineField.Title,
-				FullTitle:    dataset.Title + " " + engineField.Title,
+				Title:        title,
+				FullTitle:    datasetTitle + " " + title,
 				Kind:         string(engineField.Kind),
 				Type:         builderFieldTypes[engineField.Type],
 				MeasureType:  builderMeasureTypes[engineField.MeasureType],
@@ -164,19 +169,36 @@ func modelErrorsText(engineErrors []queryengine.ModelError) string {
 }
 
 // AnswerFor writes the engine's result for the browser, with each column's
-// titles and the builder's word for its type.
-func AnswerFor(result queryengine.Result, models queryengine.Models) Answer {
+// titles, as the field list names it, and the builder's word for its type.
+func AnswerFor(result queryengine.Result, engineFieldList queryengine.FieldList, labels Labels) Answer {
 	answer := Answer{
 		Columns:    make([]AnswerColumn, 0, len(result.Columns)),
 		Rows:       result.Rows,
 		DateRanges: make([]AnswerDateRange, 0, len(result.DateRanges)),
 	}
 
+	listedFields := make(map[string]queryengine.Field)
+
+	for _, source := range engineFieldList.Sources {
+		for _, field := range source.Fields {
+			listedFields[field.Key] = field
+		}
+	}
+
 	for _, column := range result.Columns {
+		datasetName, shownName, _ := strings.Cut(column.Key, ".")
+
+		title := MakeTitle(shownName)
+
+		listed, found := listedFields[column.Key]
+		if found {
+			title = labels.fieldTitle(listed)
+		}
+
 		answerColumn := AnswerColumn{
 			Key:       column.Key,
-			Title:     column.Title,
-			FullTitle: datasetTitle(models, column.Key) + " " + column.Title,
+			Title:     title,
+			FullTitle: labels.modelTitle(datasetName) + " " + title,
 			Kind:      string(column.Kind),
 			Type:      builderFieldTypes[column.Type],
 			DateStep:  string(column.DateStep),
@@ -191,31 +213,4 @@ func AnswerFor(result queryengine.Result, models queryengine.Models) Answer {
 	}
 
 	return answer
-}
-
-// datasetTitle is the title of the dataset or view a field key starts with.
-func datasetTitle(models queryengine.Models, fieldKey string) string {
-	name, _, _ := strings.Cut(fieldKey, ".")
-
-	for _, dataset := range models.Datasets {
-		if dataset.Name == name {
-			return titleOrMadeFromName(dataset.Title, name)
-		}
-	}
-
-	for _, view := range models.Views {
-		if view.Name == name {
-			return titleOrMadeFromName(view.Title, name)
-		}
-	}
-
-	return queryengine.MakeTitle(name)
-}
-
-func titleOrMadeFromName(title string, name string) string {
-	if title != "" {
-		return title
-	}
-
-	return queryengine.MakeTitle(name)
 }

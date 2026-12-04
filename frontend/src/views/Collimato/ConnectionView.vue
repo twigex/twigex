@@ -34,6 +34,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </button>
             </div>
 
+            <div class="shrink-0 px-6 pt-4">
+                <TwigexDataCard :workspace-id="route.params.workspaceId" />
+            </div>
+
             <!-- Empty state -->
             <div
                 v-if="connections.length === 0"
@@ -183,6 +187,7 @@ import { useAlertStore } from "@/store/alerts";
 import collimatoService from "@/services/collimatoService";
 import DeleteDialog from "@/components/Collimato/Dialogs/DeleteDialog.vue";
 import ItemCard from "@/components/ItemCard.vue";
+import TwigexDataCard from "@/components/Collimato/TwigexDataCard.vue";
 import { databaseLabel } from "@/utils/collimato/databaseTypes";
 import { PlusIcon, PencilIcon, TrashIcon, MagnifyingGlassIcon } from "@heroicons/vue/20/solid";
 import { WifiIcon, CircleStackIcon } from "@heroicons/vue/24/outline";

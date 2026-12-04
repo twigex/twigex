@@ -756,6 +756,34 @@
     "translation": "Басқа біреу осы деректер модельдерін бір мезгілде өзгертті. Қайталап көріңіз."
   },
   {
+    "id": "datamodel.not_found",
+    "translation": "Деректер моделі жоқ."
+  },
+  {
+    "id": "datamodel.table_not_found",
+    "translation": "Деректер моделінің кестесі қосылымында енді жоқ."
+  },
+  {
+    "id": "datamodel.column_not_found",
+    "translation": "Кестеде өріс жасауға болатын осындай атаулы баған жоқ: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.join_other_connection",
+    "translation": "Тек бір қосылымдағы деректер жиынтықтарын байланыстыруға болады."
+  },
+  {
+    "id": "datamodel.join_not_found",
+    "translation": "Деректер жиынтығында осы жиынтықпен байланыс жоқ."
+  },
+  {
+    "id": "datamodel.join_used_by_view",
+    "translation": "Бұл байланысты көрініс пайдаланады, сондықтан оны алып тастауға болмайды: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.model_has_errors",
+    "translation": "Деректер моделі жұмыс істемес еді: {{.Detail}}"
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Осы деректер моделіндегі екі өрістің атауы бірдей. Әр өріске жеке атау беріңіз."
   },
@@ -1194,6 +1222,22 @@
   {
     "id": "collimato.forbidden",
     "translation": "Бұл жұмыс кеңістігіне кіруге рұқсатыңыз жоқ."
+  },
+  {
+    "id": "collimato.twigex_data_failed",
+    "translation": "Twigex деректерін оқу мүмкін болмады. Қайталап көріңіз."
+  },
+  {
+    "id": "collimato.twigex_data.disabled",
+    "translation": "Бұл серверде Twigex деректері өшірілген."
+  },
+  {
+    "id": "collimato.twigex_data.forbidden",
+    "translation": "Жүйе әкімшісі бұл жұмыс аймағына барлық жобаларды пайдалануға рұқсат бермесе, деректер жиынтықтарын тек әкімшісі болып табылатын жобалардан немесе бұл жұмыс аймағы қазірдің өзінде пайдаланатын кестелерден жасай аласыз."
+  },
+  {
+    "id": "collimato.twigex_data.not_allowed",
+    "translation": "Twigex деректері өз бағандарына ғана, өз SQL-сіз рұқсат береді: {{.Detail}}"
   },
   {
     "id": "collimato.folder.invalid_name",

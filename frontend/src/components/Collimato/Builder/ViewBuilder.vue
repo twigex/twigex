@@ -81,7 +81,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             <div class="mt-1">
                                                 <BaseSelect
                                                     v-model="baseDataset"
-                                                    :options="datasetNames"
+                                                    :options="datasetOptions(datasetNames)"
                                                     :disabled="isEdit"
                                                     :placeholder="
                                                         t('collimato.view_builder.base_dataset')
@@ -106,7 +106,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <h3 class="text-sm font-semibold text-gray-900">
                                             {{
                                                 t("collimato.view_builder.include_from", {
-                                                    dataset: baseDataset,
+                                                    dataset: datasetTitle(baseDataset),
                                                 })
                                             }}
                                         </h3>
@@ -115,6 +115,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         </p>
                                         <MemberPicker
                                             :members="memberOptions(baseDataset)"
+                                            :titles="memberTitles(baseDataset)"
                                             :selected="baseIncludes"
                                             @toggle="toggleInclude(baseIncludes, $event)"
                                             @all="baseIncludes = [...memberOptions(baseDataset)]"
@@ -155,10 +156,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             class="mb-2 space-y-2 rounded-md p-3 ring-1 ring-inset ring-gray-200"
                                         >
                                             <div class="flex items-center gap-3">
-                                                <div class="w-52">
+                                                <div class="w-52 shrink-0">
                                                     <BaseSelect
                                                         v-model="jc.dataset"
-                                                        :options="optionsForRow(jc)"
+                                                        :options="datasetOptions(optionsForRow(jc))"
                                                         :placeholder="
                                                             t('collimato.view_builder.dataset')
                                                         "
@@ -169,11 +170,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 </div>
                                                 <span
                                                     v-if="jc.dataset"
-                                                    class="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs text-gray-500"
-                                                    >{{ baseDataset }}.{{ jc.dataset }}</span
+                                                    class="min-w-0 flex-1 truncate rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500"
+                                                    :title="`${baseDataset}.${jc.dataset}`"
+                                                    >{{ datasetTitle(baseDataset) }} ›
+                                                    {{ datasetTitle(jc.dataset) }}</span
                                                 >
                                                 <label
-                                                    class="flex items-center gap-1.5 text-sm text-gray-600"
+                                                    class="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm text-gray-600"
                                                     :title="t('collimato.view_builder.prefix_help')"
                                                 >
                                                     <input
@@ -185,7 +188,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 </label>
                                                 <button
                                                     type="button"
-                                                    class="ml-auto text-gray-400 hover:text-red-600"
+                                                    class="ml-auto shrink-0 text-gray-400 hover:text-red-600"
                                                     @click="joinedDatasets.splice(i, 1)"
                                                 >
                                                     <XMarkIcon class="h-5 w-5" />
@@ -194,6 +197,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             <MemberPicker
                                                 v-if="jc.dataset"
                                                 :members="memberOptions(jc.dataset)"
+                                                :titles="memberTitles(jc.dataset)"
                                                 :selected="jc.includes"
                                                 @toggle="toggleInclude(jc.includes, $event)"
                                                 @all="jc.includes = [...memberOptions(jc.dataset)]"
@@ -271,6 +275,30 @@ const saving = ref(false);
 
 const isEdit = computed(() => !!props.editFile);
 const datasetNames = computed(() => props.existingDatasets.map((c) => c.name));
+
+function datasetTitle(name) {
+    const dataset = props.existingDatasets.find((c) => c.name === name);
+
+    return dataset?.model?.title || name;
+}
+
+// datasetOptions shows datasets by title in a select; the value stays the
+// name the view saves.
+function datasetOptions(names) {
+    return names.map((name) => ({ value: name, label: datasetTitle(name) }));
+}
+
+function memberTitles(name) {
+    const model = props.existingDatasets.find((c) => c.name === name)?.model;
+    const fields = (model?.dimensions ?? []).concat(model?.measures ?? []);
+    const titles = {};
+
+    for (const field of fields) {
+        if (field.title) titles[field.name] = field.title;
+    }
+
+    return titles;
+}
 
 // memberOptions returns a dataset's selectable members (dimension + measure names)
 // from its stored model, or null when the dataset was hand-written (unknown members).

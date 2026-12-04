@@ -993,6 +993,11 @@ func (c *collimatoRepository) DeleteWorkspace(workspaceID string) error {
 		return err
 	}
 
+	_, err = tx.Exec("DELETE FROM collimato_twigex_data_grants WHERE workspace_id = ?", workspaceID)
+	if err != nil {
+		return err
+	}
+
 	_, err = tx.Exec("DELETE FROM collimato_workspaces WHERE id = ?", workspaceID)
 	if err != nil {
 		return err

@@ -48,8 +48,10 @@ func (a *App) agentProjectTools() []agentTool {
 		{tool: a.listTasksTool(), onByDefault: true},
 		{tool: a.getTaskTool(), onByDefault: true},
 		{tool: a.listMyTasksTool(), onByDefault: true},
+		{tool: a.listColumnsTool(), onByDefault: true},
 		{tool: a.createProjectTool(), onByDefault: false, changesData: true},
 		{tool: a.createTableTool(), onByDefault: false, changesData: true},
+		{tool: a.addColumnTool(), onByDefault: false, changesData: true},
 		{tool: a.createTaskTool(), onByDefault: false, changesData: true},
 		{tool: a.updateTaskTool(), onByDefault: false, changesData: true},
 		{tool: a.commentOnTaskTool(), onByDefault: false, changesData: true},
@@ -615,18 +617,19 @@ func (a *App) createTableTool() agentFuncTool {
 
 func (a *App) createTaskTool() agentFuncTool {
 	type input struct {
-		ProjectID    string `json:"project_id"`
-		TableID      string `json:"table_id"`
-		Name         string `json:"name"`
-		Description  string `json:"description"`
-		AssigneeID   string `json:"assignee_id"`
-		DueDate      string `json:"due_date"`
-		ParentTaskID string `json:"parent_task_id"`
+		ProjectID    string         `json:"project_id"`
+		TableID      string         `json:"table_id"`
+		Name         string         `json:"name"`
+		Description  string         `json:"description"`
+		AssigneeID   string         `json:"assignee_id"`
+		DueDate      string         `json:"due_date"`
+		ParentTaskID string         `json:"parent_task_id"`
+		Columns      map[string]any `json:"columns"`
 	}
 
 	return newAgentTool(
 		"create_task",
-		"Creates a task in a project's table. If no table fits, create one with create_table first. To create a subtask, pass the parent task's id as parent_task_id.",
+		"Creates a task in a project's table. If no table fits, create one with create_table first. To create a subtask, pass the parent task's id as parent_task_id. Custom columns, from list_columns, go in columns.",
 		objectSchema(map[string]any{
 			"project_id":     textField("The project id from list_my_projects."),
 			"table_id":       textField("The table id from list_my_projects."),
@@ -635,6 +638,7 @@ func (a *App) createTaskTool() agentFuncTool {
 			"assignee_id":    textField("Optional. The id of the person to assign, from find_people. They must be in the project."),
 			"due_date":       textField("Optional. The due date as YYYY-MM-DD."),
 			"parent_task_id": textField("Optional. Makes this a subtask of that task."),
+			"columns":        agentTaskColumnsField(),
 		}, "project_id", "table_id", "name"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			err := a.requireAgentPermission(user, model.ProjectSectionPermissions.PermissionViewProjects)
@@ -678,8 +682,14 @@ func (a *App) createTaskTool() agentFuncTool {
 			}
 
 			people := a.agentTaskPeople([]map[string]any{*task})
+			taskID := fmt.Sprint((*task)["id"])
 
-			return toolOutput(map[string]any{"result": "created", "task": agentTaskFields(*task, people)})
+			set, err := a.setAgentTaskColumns(ctx, user, projectID, tableID, taskID, values.Columns)
+			if err != nil {
+				return "", fmt.Errorf("the task %s was created, but its columns were not all set (set: %s): %w", taskID, strings.Join(set, ", "), err)
+			}
+
+			return toolOutput(map[string]any{"result": "created", "task": agentTaskFields(*task, people), "columns_set": set})
 		},
 	)
 }
@@ -691,20 +701,21 @@ type agentTaskChange struct {
 
 func (a *App) updateTaskTool() agentFuncTool {
 	type input struct {
-		ProjectID   string `json:"project_id"`
-		TableID     string `json:"table_id"`
-		TaskID      string `json:"task_id"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Status      string `json:"status"`
-		AssigneeID  string `json:"assignee_id"`
-		StartDate   string `json:"start_date"`
-		DueDate     string `json:"due_date"`
+		ProjectID   string         `json:"project_id"`
+		TableID     string         `json:"table_id"`
+		TaskID      string         `json:"task_id"`
+		Name        string         `json:"name"`
+		Description string         `json:"description"`
+		Status      string         `json:"status"`
+		AssigneeID  string         `json:"assignee_id"`
+		StartDate   string         `json:"start_date"`
+		DueDate     string         `json:"due_date"`
+		Columns     map[string]any `json:"columns"`
 	}
 
 	return newAgentTool(
 		"update_task",
-		"Changes a task: its name, description, status, assignee, start date or due date. Give only what changes.",
+		"Changes a task: its name, description, status, assignee, start date or due date, and custom columns from list_columns. Give only what changes.",
 		objectSchema(map[string]any{
 			"project_id":  textField("The project id from list_my_projects."),
 			"table_id":    textField("The table id from list_my_projects."),
@@ -715,6 +726,7 @@ func (a *App) updateTaskTool() agentFuncTool {
 			"assignee_id": textField("Optional. The id of the person to assign, from find_people; they must be in the project. Use none to unassign."),
 			"start_date":  textField("Optional. The new start date as YYYY-MM-DD."),
 			"due_date":    textField("Optional. The new due date as YYYY-MM-DD."),
+			"columns":     agentTaskColumnsField(),
 		}, "project_id", "table_id", "task_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			err := a.requireAgentPermission(user, model.ProjectSectionPermissions.PermissionViewProjects)
@@ -783,7 +795,7 @@ func (a *App) updateTaskTool() agentFuncTool {
 				changes = append(changes, agentTaskChange{field: "due_date", value: dueDate})
 			}
 
-			if len(changes) == 0 {
+			if len(changes) == 0 && len(values.Columns) == 0 {
 				return "", errors.New("give at least one field to change")
 			}
 
@@ -798,9 +810,23 @@ func (a *App) updateTaskTool() agentFuncTool {
 				changed = append(changed, change.field)
 			}
 
+			set, err := a.setAgentTaskColumns(ctx, user, projectID, tableID, taskID, values.Columns)
+			changed = append(changed, set...)
+
+			if err != nil {
+				return "", fmt.Errorf("%w. Already changed: %s", err, strings.Join(changed, ", "))
+			}
+
 			return toolOutput(map[string]any{"result": "updated", "changed": changed})
 		},
 	)
+}
+
+func agentTaskColumnsField() map[string]any {
+	return map[string]any{
+		"type":        "object",
+		"description": "Optional. Custom columns by title or key from list_columns, each with its value: a select's option by name (added when missing), a person's id from find_people, a link's list of task ids in the linked table, a date as YYYY-MM-DD, yes_no as true or false.",
+	}
 }
 
 // Each field is saved on its own, so when one fails the model is told which

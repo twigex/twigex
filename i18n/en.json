@@ -760,6 +760,34 @@
     "translation": "Someone else changed these data models at the same time. Please try again."
   },
   {
+    "id": "datamodel.not_found",
+    "translation": "The data model does not exist."
+  },
+  {
+    "id": "datamodel.table_not_found",
+    "translation": "The data model's table is no longer in its connection."
+  },
+  {
+    "id": "datamodel.column_not_found",
+    "translation": "The table has no column a field can be made from with this name: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.join_other_connection",
+    "translation": "Only datasets on the same connection can be joined."
+  },
+  {
+    "id": "datamodel.join_not_found",
+    "translation": "The dataset has no join to that dataset."
+  },
+  {
+    "id": "datamodel.join_used_by_view",
+    "translation": "A view follows this join, so it cannot be removed: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.model_has_errors",
+    "translation": "The data model would not work: {{.Detail}}"
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Two fields in this data model have the same name. Give each field its own name."
   },
@@ -1198,6 +1226,22 @@
   {
     "id": "collimato.forbidden",
     "translation": "You do not have permission to access this workspace."
+  },
+  {
+    "id": "collimato.twigex_data_failed",
+    "translation": "Failed to read Twigex data. Please try again."
+  },
+  {
+    "id": "collimato.twigex_data.disabled",
+    "translation": "Twigex data is turned off on this server."
+  },
+  {
+    "id": "collimato.twigex_data.forbidden",
+    "translation": "You may make datasets only from projects you are an admin of, or from tables this workspace already uses, unless a system admin lets this workspace use all projects."
+  },
+  {
+    "id": "collimato.twigex_data.not_allowed",
+    "translation": "Twigex data allows only its own columns, without SQL of your own: {{.Detail}}"
   },
   {
     "id": "collimato.folder.invalid_name",

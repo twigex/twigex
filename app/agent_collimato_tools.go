@@ -46,6 +46,9 @@ func (a *App) agentCollimatoTools() []agentTool {
 		{tool: a.createChartTool(), onByDefault: false, changesData: true},
 		{tool: a.listDatabaseTablesTool(), onByDefault: true},
 		{tool: a.createDatasetsFromTablesTool(), onByDefault: false, changesData: true},
+		{tool: a.editDatasetTool(), onByDefault: false, changesData: true},
+		{tool: a.createViewTool(), onByDefault: false, changesData: true},
+		{tool: a.editViewTool(), onByDefault: false, changesData: true},
 	}
 }
 
@@ -332,7 +335,7 @@ func (a *App) createDashboardTool() agentFuncTool {
 
 	return newAgentTool(
 		"create_dashboard",
-		"Creates an empty dashboard in a Collimato workspace.",
+		"Creates an empty dashboard in a Collimato workspace. Only when the user asks for a dashboard.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
 			"title":        textField("The dashboard title."),
@@ -397,7 +400,7 @@ func (a *App) createChartTool() agentFuncTool {
 
 	return newAgentTool(
 		"create_chart",
-		"Creates a chart in a Collimato workspace from a query on a dataset. It does not add the chart to any dashboard. The query is tried first, so a wrong field fails before anything is saved.",
+		"Creates a chart in a Collimato workspace from a query on a dataset. Only when the user asks for a chart. It does not add the chart to any dashboard. The query is tried first, so a wrong field fails before anything is saved.",
 		objectSchema(schema, "workspace_id", "name", "chart_type", "dataset"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}

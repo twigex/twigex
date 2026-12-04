@@ -177,6 +177,20 @@ func TestConnectorMySQLCarriesTheEncryptionNameIntoItsSettings(t *testing.T) {
 	}
 }
 
+func TestConnectorMySQLReachesADatabaseOnThisMachineByItsSocket(t *testing.T) {
+	settings := mysqlSettings()
+	settings.Socket = "/run/mysqld/mysqld.sock"
+
+	config, err := NewConnector(ConnectorOptions{}).mysqlConfig(settings)
+	if err != nil {
+		t.Fatalf("mysqlConfig: %v", err)
+	}
+
+	if config.Net != "unix" || config.Addr != "/run/mysqld/mysqld.sock" {
+		t.Errorf("want the socket, got %s %s", config.Net, config.Addr)
+	}
+}
+
 func TestConnectorRefusesABadPortAndAnUnknownDatabaseType(t *testing.T) {
 	connector := NewConnector(ConnectorOptions{})
 

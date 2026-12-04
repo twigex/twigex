@@ -17,10 +17,11 @@ const dataModels = [
 const filters = [{ member: "earthquakes.magnitude", operator: "gt", value: ["5"] }];
 
 describe("FilterList", () => {
-    it("shows its filters without needing to be expanded first", () => {
+    it("shows its filters by title without needing to be expanded first", () => {
         const w = mount(FilterList, { props: { filters, dataModels } });
 
-        expect(w.text()).toContain("magnitude");
+        expect(w.text()).toContain("Magnitude");
+        expect(w.text()).toContain("earthquakes");
         expect(w.text()).toContain("gt");
     });
 

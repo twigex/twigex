@@ -249,7 +249,7 @@ func (a *App) createGraphEntityTypeTool() agentFuncTool {
 
 	return newAgentTool(
 		"create_graph_entity_type",
-		"Creates a knowledge graph entity type from a dataset: rows with the same key field value are one entity, named by the title field.",
+		"Creates a knowledge graph entity type from a dataset: rows with the same key field value are one entity, named by the title field. Only when the user asks about the knowledge graph; it does not change projects or their tables.",
 		objectSchema(properties, "key", "name", "dataset_id", "key_field_id", "title_field_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
@@ -296,7 +296,7 @@ func (a *App) createGraphRelationTypeTool() agentFuncTool {
 
 	return newAgentTool(
 		"create_graph_relation_type",
-		"Links two entity types. \"from\" is the one side and \"to\" is the many side: the linking field is a field of the \"to\" type's rows that holds the \"from\" entity's key. For example, to link pickup locations and trips, from is Location, to is Trip, and the field is the trip's pickup_location_id; to link vendors and trips, from is Vendor and the field is the trip's vendor_id. Swapping from and to is accepted but shows no links, or wrong ones; if the field can only be on the \"from\" side, give it as from_field_id and the \"to\" type's key field as field_id.",
+		"Links two knowledge graph entity types; only when the user asks about the knowledge graph. To link project tables, add a link column with add_column instead. \"from\" is the one side and \"to\" is the many side: the linking field is a field of the \"to\" type's rows that holds the \"from\" entity's key. For example, to link pickup locations and trips, from is Location, to is Trip, and the field is the trip's pickup_location_id; to link vendors and trips, from is Vendor and the field is the trip's vendor_id. Swapping from and to is accepted but shows no links, or wrong ones; if the field can only be on the \"from\" side, give it as from_field_id and the \"to\" type's key field as field_id.",
 		objectSchema(map[string]any{
 			"key":           textField("A short key in lowercase letters, digits and underscores, starting with a letter, such as vendor_operates_trip."),
 			"name":          textField("How the relation reads from the \"from\" type, such as operates."),

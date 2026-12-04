@@ -22,8 +22,6 @@ type viewFieldsBuilder struct {
 func listViewFields(view View, checked checkedModels) SourceFields {
 	viewFields := SourceFields{
 		Name:   view.Name,
-		Title:  titleOrMadeFromName(view.Title, view.Name),
-		Folder: view.Folder,
 		IsView: true,
 	}
 
@@ -177,7 +175,7 @@ func (builder *viewFieldsBuilder) addDimension(dataset Dataset, dimension Dimens
 	}
 
 	key := builder.view.Name + "." + name
-	builder.dimensions = append(builder.dimensions, listedDimension(key, name, dimension))
+	builder.dimensions = append(builder.dimensions, listedDimension(key, dimension))
 }
 
 func (builder *viewFieldsBuilder) addMeasure(dataset Dataset, measure Measure, addPrefix bool) {
@@ -187,7 +185,7 @@ func (builder *viewFieldsBuilder) addMeasure(dataset Dataset, measure Measure, a
 	}
 
 	key := builder.view.Name + "." + name
-	builder.measures = append(builder.measures, listedMeasure(key, name, measure))
+	builder.measures = append(builder.measures, listedMeasure(key, measure))
 }
 
 func (builder *viewFieldsBuilder) claimName(name string) bool {

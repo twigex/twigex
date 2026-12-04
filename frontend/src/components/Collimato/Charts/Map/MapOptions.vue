@@ -238,7 +238,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     >
                                         <span class="block truncate">
                                             {{
-                                                layer.model ||
+                                                modelTitle(layer.model) ||
                                                 t("collimato.charts.new_chart.map.select_model")
                                             }}
                                         </span>
@@ -282,7 +282,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                 : 'font-normal',
                                                             'block truncate',
                                                         ]"
-                                                        >{{ c.table }}</span
+                                                        >{{ c.title || c.table }}</span
                                                     >
                                                     <span
                                                         v-if="selected"
@@ -506,6 +506,14 @@ const props = defineProps({
         default: () => [],
     },
 });
+
+function modelTitle(name) {
+    if (!name) return "";
+
+    const dataModel = props.dataModels.find((candidate) => candidate.table === name);
+
+    return dataModel?.title || name;
+}
 
 const emit = defineEmits([
     "update",

@@ -358,6 +358,9 @@ type CollimatoStore interface {
 	UpdateFolder(ctx context.Context, folder model.CollimatoFolder) error
 	DeleteFolder(ctx context.Context, workspaceID, folderID string) error
 	ChangeBuilderModels(ctx context.Context, workspaceID string, changes []model.BuilderModelChange) error
+	GetProjectCatalog(ctx context.Context) (*model.ProjectCatalog, error)
+	HasTwigexDataGrant(ctx context.Context, workspaceID string) (bool, error)
+	SetTwigexDataGrant(ctx context.Context, workspaceID, userID string, granted bool) error
 }
 
 type GraphStore interface {

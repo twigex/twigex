@@ -329,7 +329,7 @@ func salesDataset() Dataset {
 		ConnectionID: "connection-1",
 		Dimensions: []Dimension{
 			{Name: "id", Type: FieldTypeNumber, SQL: "id", IsPrimaryKey: true, IsHidden: true},
-			{Name: "country", Title: "Country", Type: FieldTypeText, SQL: "country"},
+			{Name: "country", Type: FieldTypeText, SQL: "country"},
 			{Name: "channel", Type: FieldTypeText, SQL: "channel"},
 			{Name: "price", Type: FieldTypeNumber, SQL: "amount"},
 			{Name: "quantity", Type: FieldTypeNumber, SQL: "quantity"},
@@ -339,7 +339,7 @@ func salesDataset() Dataset {
 			{Name: "rating", Type: FieldTypeNumber, SQL: "rating"},
 		},
 		Measures: []Measure{
-			{Name: "count", Title: "Sales", Type: MeasureCount},
+			{Name: "count", Type: MeasureCount},
 			{Name: "countries", Type: MeasureCountDistinct, SQL: "country"},
 			{Name: "revenue", Type: MeasureSum, SQL: "amount"},
 			{Name: "average_sale", Type: MeasureAverage, SQL: "amount"},
@@ -362,10 +362,10 @@ func eventsDataset() Dataset {
 		ConnectionID: "connection-1",
 		Dimensions: []Dimension{
 			{Name: "id", Type: FieldTypeNumber, SQL: "id", IsPrimaryKey: true, IsHidden: true},
-			{Name: "happened_at", Title: "Happened", Type: FieldTypeTime, SQL: "happened_at"},
+			{Name: "happened_at", Type: FieldTypeTime, SQL: "happened_at"},
 		},
 		Measures: []Measure{
-			{Name: "count", Title: "Events", Type: MeasureCount},
+			{Name: "count", Type: MeasureCount},
 		},
 	}
 }

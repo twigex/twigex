@@ -367,3 +367,16 @@ describe("drill down breadcrumbs", () => {
         expect(crumbs[1].value).toBe("(empty)");
     });
 });
+
+describe("drill down breadcrumbs with titles", () => {
+    it("names each level's fields by their titles", () => {
+        const titles = new Map([
+            ["MPFsps_t1.c46aa", { title: "Category", datasetTitle: "Budget" }],
+        ]);
+        const trail = [{ dimensions: ["MPFsps_t1.c46aa"], filters: [] }];
+
+        const crumbs = drillDownBreadcrumbs(trail, "Chart", new Set(), titles);
+
+        expect(crumbs[0].name).toBe("Category");
+    });
+});

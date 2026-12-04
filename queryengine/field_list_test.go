@@ -17,11 +17,11 @@ func ordersDataset() Dataset {
 		ConnectionID: "connection-1",
 		Dimensions: []Dimension{
 			{Name: "id", Type: FieldTypeNumber, SQL: "id", IsPrimaryKey: true, IsHidden: true},
-			{Name: "ordered_at", Title: "Order date", Type: FieldTypeTime, SQL: "ordered_at"},
-			{Name: "country", Title: "Country", Type: FieldTypeText, SQL: "country"},
+			{Name: "ordered_at", Type: FieldTypeTime, SQL: "ordered_at"},
+			{Name: "country", Type: FieldTypeText, SQL: "country"},
 		},
 		Measures: []Measure{
-			{Name: "count", Title: "Orders", Type: MeasureCount},
+			{Name: "count", Type: MeasureCount},
 			{Name: "profit", Type: MeasureSum, SQL: "amount - cost"},
 		},
 		Joins: []Join{
@@ -37,11 +37,11 @@ func storesDataset() Dataset {
 		ConnectionID: "connection-1",
 		Dimensions: []Dimension{
 			{Name: "id", Type: FieldTypeNumber, SQL: "id", IsPrimaryKey: true, IsHidden: true},
-			{Name: "name", Title: "Store", Type: FieldTypeText, SQL: "name"},
+			{Name: "name", Type: FieldTypeText, SQL: "name"},
 			{Name: "is_open", Type: FieldTypeYesNo, SQL: "is_open"},
 		},
 		Measures: []Measure{
-			{Name: "count", Title: "Stores", Type: MeasureCount},
+			{Name: "count", Type: MeasureCount},
 		},
 	}
 }
@@ -87,18 +87,14 @@ func TestListFieldsForDataset(t *testing.T) {
 	orders := findDataset(t, list, "orders")
 
 	want := []Field{
-		{Key: "orders.ordered_at", Title: "Order date", Kind: FieldKindDimension, Type: FieldTypeTime, Sources: []string{"orders.ordered_at"}},
-		{Key: "orders.country", Title: "Country", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"orders.country"}},
-		{Key: "orders.count", Title: "Orders", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"orders.count"}},
-		{Key: "orders.profit", Title: "Profit", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum, Sources: []string{"orders.profit"}},
+		{Key: "orders.ordered_at", Kind: FieldKindDimension, Type: FieldTypeTime, Sources: []string{"orders.ordered_at"}},
+		{Key: "orders.country", Kind: FieldKindDimension, Type: FieldTypeText, Sources: []string{"orders.country"}},
+		{Key: "orders.count", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount, Sources: []string{"orders.count"}},
+		{Key: "orders.profit", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum, Sources: []string{"orders.profit"}},
 	}
 
 	if !reflect.DeepEqual(orders.Fields, want) {
 		t.Errorf("want fields %v, got %v", want, orders.Fields)
-	}
-
-	if orders.Title != "Orders" {
-		t.Errorf("want title %q, got %q", "Orders", orders.Title)
 	}
 
 	if orders.IsView {
@@ -138,18 +134,6 @@ func TestListFieldsShowsPrimaryKeyThatIsNotHidden(t *testing.T) {
 
 	if !listed.Fields[0].IsPrimaryKey {
 		t.Errorf("the primary key is not marked as one: %+v", listed.Fields[0])
-	}
-}
-
-func TestListFieldsMakesMissingTitlesFromNames(t *testing.T) {
-	models := Models{Datasets: []Dataset{storesDataset()}}
-
-	list := ListFields(models)
-	stores := findDataset(t, list, "stores")
-
-	isOpen := stores.Fields[1]
-	if isOpen.Title != "Is Open" {
-		t.Errorf("want title %q, got %q", "Is Open", isOpen.Title)
 	}
 }
 

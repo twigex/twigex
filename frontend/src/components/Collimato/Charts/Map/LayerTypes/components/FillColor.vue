@@ -50,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <li
                             class="cursor-default select-none bg-gray-100 py-2 pl-3 pr-9 text-left font-semibold text-gray-900"
                         >
-                            {{ d.table }}
+                            {{ d.title || d.table }}
                         </li>
                         <ListboxOption
                             as="template"

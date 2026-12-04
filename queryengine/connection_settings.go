@@ -15,10 +15,15 @@ type ConnectionSettings struct {
 	DatabaseType DatabaseType
 	Host         string
 	Port         string
-	Database     string
-	User         string
-	Password     string
-	SSLMode      SSLMode
+
+	// Socket is a Unix socket to reach a MySQL database on this machine by,
+	// in place of Host and Port.
+	Socket string
+
+	Database string
+	User     string
+	Password string
+	SSLMode  SSLMode
 
 	// CACertificate is the certificate, in PEM, that the database's
 	// certificate must be signed by in the verifying SSL modes. Empty means

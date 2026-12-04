@@ -54,9 +54,9 @@ func TestBuildQueryMeasuresByField(t *testing.T) {
 	}
 
 	wantColumns := []Column{
-		{Key: "sales.country", Title: "Country", Kind: FieldKindDimension, Type: FieldTypeText},
-		{Key: "sales.count", Title: "Sales", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount},
-		{Key: "sales.revenue", Title: "Revenue", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum},
+		{Key: "sales.country", Kind: FieldKindDimension, Type: FieldTypeText},
+		{Key: "sales.count", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureCount},
+		{Key: "sales.revenue", Kind: FieldKindMeasure, Type: FieldTypeNumber, MeasureType: MeasureSum},
 	}
 
 	if !slices.Equal(query.Columns, wantColumns) {

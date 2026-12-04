@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -120,6 +121,11 @@ func agentToolError(appErr *model.AppError) error {
 	case http.StatusForbidden, http.StatusNotFound:
 		return errAgentToolNotFound
 	case http.StatusBadRequest, http.StatusConflict, http.StatusPaymentRequired:
+		detail, hasDetail := appErr.Values["Detail"]
+		if hasDetail {
+			return fmt.Errorf("the request was not accepted: %s (%v)", appErr.ID, detail)
+		}
+
 		return errors.New("the request was not accepted: " + appErr.ID)
 	default:
 		return errAgentToolFailed

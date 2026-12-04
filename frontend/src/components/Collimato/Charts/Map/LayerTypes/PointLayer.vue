@@ -57,7 +57,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <li
                             class="cursor-default select-none bg-gray-100 py-2 pl-3 pr-9 text-left font-semibold text-gray-900"
                         >
-                            {{ d.table }}
+                            {{ d.title || d.table }}
                         </li>
                         <ListboxOption
                             as="template"
@@ -172,7 +172,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :key="index"
                             class="inline-flex items-center gap-x-1 rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600"
                         >
-                            {{ field.name }}
+                            {{ field.fullTitle || field.title || field.name }}
                             <button
                                 type="button"
                                 @click.stop="removeTooltipField(index)"
@@ -209,7 +209,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             <li
                                 class="cursor-default select-none bg-gray-100 py-2 pl-3 pr-9 text-left font-semibold text-gray-900"
                             >
-                                {{ d.table }}
+                                {{ d.title || d.table }}
                             </li>
                             <ListboxOption
                                 as="template"

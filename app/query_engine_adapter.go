@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/twigex/twigex/collimato"
 	"github.com/twigex/twigex/model"
@@ -36,6 +37,24 @@ type engineAdapter struct {
 	decryptPassword func(ciphertext string) (string, error)
 	pools           *connectionPools
 	runner          *queryengine.QueryRunner
+
+	// twigexData is Twigex's own data, which every workspace may model.
+	// Without it, datasets on Twigex data cannot be used.
+	twigexData twigexDataSource
+}
+
+type twigexDataSource interface {
+	enabled() bool
+	settings() (queryengine.ConnectionSettings, error)
+	allowedTables(ctx context.Context) (queryengine.AllowedTables, error)
+}
+
+// twigexDataConnection is the connection every workspace has to Twigex's own
+// data. It is not saved.
+var twigexDataConnection = model.Connection{
+	ID:          model.TwigexDataConnectionID,
+	Type:        "mysql",
+	DisplayName: "Twigex data",
 }
 
 // engineAdapterStore is what the engine reads from Twigex's database.
@@ -49,6 +68,7 @@ type engineWorkspace struct {
 	models      queryengine.Models
 	unsupported []collimato.UnsupportedFile
 	connections []model.Connection
+	labels      collimato.Labels
 }
 
 func newEngineAdapter(store engineAdapterStore, decryptPassword func(string) (string, error), connector *queryengine.Connector) *engineAdapter {
@@ -60,7 +80,7 @@ func newEngineAdapter(store engineAdapterStore, decryptPassword func(string) (st
 	}
 }
 
-func (engine *engineAdapter) readWorkspace(workspaceID string) (engineWorkspace, error) {
+func (engine *engineAdapter) readWorkspace(ctx context.Context, workspaceID string) (engineWorkspace, error) {
 	var files []model.CollimatoWorkspaceFile
 
 	for _, fileType := range []string{model.CollimatoFileTypeDataset, model.CollimatoFileTypeView} {
@@ -82,33 +102,123 @@ func (engine *engineAdapter) readWorkspace(workspaceID string) (engineWorkspace,
 	engine.pools.closeDeleted(workspaceID, connections, listedAt)
 
 	models, unsupported := collimato.EngineModels(files)
+
+	connections, err = engine.addTwigexData(ctx, &models, connections)
+	if err != nil {
+		return engineWorkspace{}, err
+	}
+
 	models.DatabaseTypes = collimato.EngineDatabaseTypes(connections)
 
 	workspace := engineWorkspace{
 		models:      models,
 		unsupported: unsupported,
 		connections: connections,
+		labels:      collimato.LabelsOf(files),
 	}
 
 	return workspace, nil
 }
 
-func (engine *engineAdapter) FieldList(_ context.Context, workspaceID string) (*collimato.FieldList, error) {
-	workspace, err := engine.readWorkspace(workspaceID)
+// addTwigexData lets the workspace's datasets on Twigex data read the tables
+// and columns of Twigex data only. Without any such dataset nothing is read.
+// When the server does not let BI model Twigex data, nothing is allowed, so
+// those datasets show as broken rather than quietly reading nothing.
+func (engine *engineAdapter) addTwigexData(ctx context.Context, models *queryengine.Models, connections []model.Connection) ([]model.Connection, error) {
+	if !usesTwigexData(models.Datasets) {
+		return connections, nil
+	}
+
+	allowed := queryengine.AllowedTables{}
+
+	enabled := engine.twigexData != nil && engine.twigexData.enabled()
+	if enabled {
+		var err error
+
+		allowed, err = engine.twigexData.allowedTables(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		connections = append(connections, twigexDataConnection)
+		leaveOutRemovedColumns(models.Datasets, allowed)
+	}
+
+	models.Restricted = map[string]queryengine.AllowedTables{model.TwigexDataConnectionID: allowed}
+
+	return connections, nil
+}
+
+// leaveOutRemovedColumns drops the fields of datasets on Twigex data whose
+// column a project has since deleted, so only those fields stop working, as
+// when a column goes from any database. Anything else the allow-list does
+// not have, such as SQL of its own, is left for the engine to refuse.
+func leaveOutRemovedColumns(datasets []queryengine.Dataset, allowed queryengine.AllowedTables) {
+	for position, dataset := range datasets {
+		if dataset.ConnectionID != model.TwigexDataConnectionID {
+			continue
+		}
+
+		columns, tableAllowed := allowed[dataset.Table]
+		if !tableAllowed {
+			continue
+		}
+
+		removed := func(fieldSQL string) bool {
+			return isColumnName(fieldSQL) && !slices.Contains(columns, fieldSQL)
+		}
+
+		datasets[position].Dimensions = slices.DeleteFunc(slices.Clone(dataset.Dimensions), func(dimension queryengine.Dimension) bool {
+			return removed(dimension.SQL)
+		})
+
+		datasets[position].Measures = slices.DeleteFunc(slices.Clone(dataset.Measures), func(measure queryengine.Measure) bool {
+			return measure.Type != queryengine.MeasureFormula && removed(measure.SQL)
+		})
+	}
+}
+
+func isColumnName(fieldSQL string) bool {
+	if fieldSQL == "" {
+		return false
+	}
+
+	for _, character := range fieldSQL {
+		isNamePart := character == '_' || unicode.IsLetter(character) || unicode.IsDigit(character)
+		if !isNamePart {
+			return false
+		}
+	}
+
+	return true
+}
+
+func usesTwigexData(datasets []queryengine.Dataset) bool {
+	for _, dataset := range datasets {
+		if dataset.ConnectionID == model.TwigexDataConnectionID {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (engine *engineAdapter) FieldList(ctx context.Context, workspaceID string) (*collimato.FieldList, error) {
+	workspace, err := engine.readWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
 
 	engineFieldList := queryengine.ListFields(workspace.models)
 
-	fieldList := collimato.FieldListFor(workspace.models, engineFieldList)
+	fieldList := collimato.FieldListFor(workspace.models, engineFieldList, workspace.labels)
 	fieldList.ModelErrors = collimato.ModelErrors(workspace.unsupported, engineFieldList)
 
 	return &fieldList, nil
 }
 
-func (engine *engineAdapter) SQL(_ context.Context, workspaceID string, query model.DataQuery) (string, error) {
-	workspace, err := engine.readWorkspace(workspaceID)
+func (engine *engineAdapter) SQL(ctx context.Context, workspaceID string, query model.DataQuery) (string, error) {
+	workspace, err := engine.readWorkspace(ctx, workspaceID)
 	if err != nil {
 		return "", err
 	}
@@ -122,7 +232,7 @@ func (engine *engineAdapter) SQL(_ context.Context, workspaceID string, query mo
 }
 
 func (engine *engineAdapter) Query(ctx context.Context, workspaceID string, query model.DataQuery) (*collimato.Answer, error) {
-	workspace, err := engine.readWorkspace(workspaceID)
+	workspace, err := engine.readWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -151,13 +261,14 @@ func (engine *engineAdapter) Query(ctx context.Context, workspaceID string, quer
 		return nil, databaseError(workspaceID, err)
 	}
 
-	answer := collimato.AnswerFor(result, workspace.models)
+	engineFieldList := queryengine.ListFields(workspace.models)
+	answer := collimato.AnswerFor(result, engineFieldList, workspace.labels)
 
 	return &answer, nil
 }
 
-func (engine *engineAdapter) Reads(_ context.Context, workspaceID string, query model.DataQuery) (model.QueryReads, error) {
-	workspace, err := engine.readWorkspace(workspaceID)
+func (engine *engineAdapter) Reads(ctx context.Context, workspaceID string, query model.DataQuery) (model.QueryReads, error) {
+	workspace, err := engine.readWorkspace(ctx, workspaceID)
 	if err != nil {
 		return model.QueryReads{}, err
 	}
@@ -235,12 +346,23 @@ func (workspace engineWorkspace) connection(connectionID string) (model.Connecti
 }
 
 func (engine *engineAdapter) openConnection(connection model.Connection) (*sql.DB, error) {
+	if connection.ID == model.TwigexDataConnectionID {
+		settings, err := engine.twigexData.settings()
+		if err != nil {
+			return nil, err
+		}
+
+		return engine.pools.open(connection, settings)
+	}
+
 	password, err := engine.decryptPassword(connection.Password)
 	if err != nil {
 		return nil, errors.New("the connection's password cannot be decrypted")
 	}
 
-	return engine.pools.open(connection, password)
+	settings := collimato.EngineConnectionSettings(connection, password)
+
+	return engine.pools.open(connection, settings)
 }
 
 // connectionPools keeps one pool of database connections per saved
@@ -273,11 +395,9 @@ func newConnectionPools(connector *queryengine.Connector) *connectionPools {
 	}
 }
 
-func (pools *connectionPools) open(connection model.Connection, password string) (*sql.DB, error) {
+func (pools *connectionPools) open(connection model.Connection, settings queryengine.ConnectionSettings) (*sql.DB, error) {
 	pools.mutex.Lock()
 	defer pools.mutex.Unlock()
-
-	settings := collimato.EngineConnectionSettings(connection, password)
 
 	pool, found := pools.pools[connection.ID]
 	if found && pool.settings == settings {

@@ -600,6 +600,16 @@ func agentLowerLimit(own int, admin int) int {
 	return admin
 }
 
+// agentWorkRules come before every agent's own instructions. Without them a
+// model fills gaps by changing things in other apps that only sound related,
+// such as knowledge graph relations for "linked tables".
+const agentWorkRules = `Do only what the user asks. Do not create or change anything they did not ask for, in any app: no charts, dashboards, data models or knowledge graph entries unless they asked for them.
+If the tools cannot do what the user asks, or the request is unclear, say so and ask, rather than using a tool that only sounds related.`
+
+func agentInstructions(own string) string {
+	return strings.TrimSpace(agentWorkRules + "\n\n" + strings.TrimSpace(own))
+}
+
 func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.ReplyResult, error) {
 	provider, err := a.agentProvider(job.provider)
 	if err != nil {
@@ -610,7 +620,8 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 	tools := a.agentToolsFor(job.agent.ToolOverrides)
 
 	contextTokens := a.agentContextTokens(ctx, job.provider, job.agent.Model)
-	historyTokens := agentHistoryTokens(limits, contextTokens, job.agent.Instructions, tools)
+	baseInstructions := agentInstructions(job.agent.Instructions)
+	historyTokens := agentHistoryTokens(limits, contextTokens, baseInstructions, tools)
 	historyCharacters := historyTokens * agentCharactersPerToken
 
 	shortenedHistory := agents.ShortenOldToolResults(agentHistory(job.history))
@@ -626,7 +637,7 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 		"trimmed", trimmed,
 	)
 
-	instructions := job.agent.Instructions
+	instructions := baseInstructions
 	if trimmed {
 		instructions = strings.TrimSpace(instructions + "\n\n" + agentHistoryTrimmedNote)
 	}

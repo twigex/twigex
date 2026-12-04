@@ -136,22 +136,8 @@ func (a *App) FinishWorkspaceCreation(user model.User, workspaceID string, statu
 		return nil, model.NewAppError("collimato.forbidden", http.StatusForbidden)
 	}
 
-	connections, err := a.Store.Collimato.GetConnections(workspace.ID)
-	if err != nil {
-		tlog.Errorw("Failed to retrieve workspace connections",
-			"workspace_id", workspaceID,
-			"error", err,
-		)
-		return nil, model.NewAppError("collimato.finish_failed", http.StatusInternalServerError)
-	}
-
-	if len(connections) < 1 {
-		tlog.Warnw("No connections found for workspace",
-			"workspace_id", workspaceID,
-		)
-		return nil, model.NewAppError("collimato.finish_failed", http.StatusInternalServerError)
-	}
-
+	// A workspace may start without a connection of its own: Twigex data is
+	// always there, and a database can be added later.
 	workspace.Status = status
 	updatedWorkspace, err := a.Store.Collimato.UpdateWorkspace(*workspace)
 	if err != nil {
@@ -1675,7 +1661,7 @@ func (a *App) queryAppError(user model.User, workspaceID string, err error) *mod
 	return model.NewAppError("collimato.query_failed", http.StatusInternalServerError)
 }
 
-func (a *App) GetTables(user model.User, workspaceID string) ([]*model.DatabaseTable, *model.AppError) {
+func (a *App) GetTables(ctx context.Context, user model.User, workspaceID string) ([]*model.DatabaseTable, *model.AppError) {
 	canCreate := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionCreateDataModels)
 	canEdit := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionEditDataModels)
 
@@ -1758,7 +1744,57 @@ func (a *App) GetTables(user model.User, workspaceID string) ([]*model.DatabaseT
 
 	wg.Wait()
 
+	if !a.twigexDataEnabled() {
+		return tables, nil
+	}
+
+	// Without Twigex data the workspace's own connections still list, as a
+	// connection that cannot be reached leaves out only itself.
+	twigexTables, appErr := a.twigexDataTablesFor(ctx, user, workspaceID)
+	if appErr != nil {
+		return tables, nil
+	}
+
+	tables = append(tables, twigexDataListing(twigexTables))
+
 	return tables, nil
+}
+
+// twigexDataListing lists the tables of Twigex data a person may pick, as the
+// builder lists a connection's tables, with readable names.
+func twigexDataListing(twigexTables []twigexDataTable) *model.DatabaseTable {
+	listing := &model.DatabaseTable{
+		Name:     "Twigex data",
+		Database: model.TwigexDataConnectionID,
+		Type:     model.TwigexDataConnectionID,
+		Tables:   make([]model.TableName, 0, len(twigexTables)),
+	}
+
+	for _, table := range twigexTables {
+		columns := make([]model.ColumnDetail, 0, len(table.columns))
+
+		for _, column := range table.columns {
+			detail := model.ColumnDetail{
+				Name:          column.name,
+				Title:         column.title,
+				SuggestedType: column.builderType,
+				PointsTo:      column.pointsTo,
+			}
+
+			columns = append(columns, detail)
+		}
+
+		tableName := model.TableName{
+			Name:    table.name,
+			Title:   table.title,
+			Group:   table.group,
+			Columns: columns,
+		}
+
+		listing.Tables = append(listing.Tables, tableName)
+	}
+
+	return listing
 }
 
 func toModelTables(connectionType string, engineTables []queryengine.Table) []model.TableName {
