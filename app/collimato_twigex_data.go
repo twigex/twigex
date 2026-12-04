@@ -113,6 +113,26 @@ var peopleTables = []twigexDataTable{
 	},
 }
 
+// activityTables are the log of what people did in Files and Projects. Its
+// parameters are left out: they are free text that can hold file names and
+// other details, and affected_user is always written as user_id.
+var activityTables = []twigexDataTable{
+	{
+		name:  "activity",
+		title: "Activity log",
+		group: "Activity",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "app", title: "App", builderType: builderText},
+			{name: "type", title: "Action", builderType: builderText},
+			{name: "user_id", title: "User", builderType: builderText, pointsTo: "users"},
+			{name: "item_id", title: "Item", builderType: builderText},
+			{name: "parent_id", title: "Parent", builderType: builderText},
+			{name: "created_at", title: "Created at", builderType: builderNumber},
+		},
+	},
+}
+
 // customColumnTypes are the custom columns that hold plain values. Calculated
 // and file columns do not, and a link column's links are in its own table.
 var customColumnTypes = map[string]string{
@@ -180,6 +200,7 @@ func twigexDataCatalog(catalog *model.ProjectCatalog) []twigexDataTable {
 		return strings.Compare(first.title, second.title)
 	})
 
+	tables = append(tables, activityTables...)
 	tables = append(tables, peopleTables...)
 
 	return tables

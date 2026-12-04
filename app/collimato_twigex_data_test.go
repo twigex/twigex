@@ -157,6 +157,22 @@ func TestTheCatalogNamesEveryTableAsTheProjectDoes(t *testing.T) {
 	if slices.Contains(users, "password") || slices.Contains(users, "email") || !slices.Contains(users, "username") {
 		t.Errorf("want users without password or email, got %v", users)
 	}
+
+	activity := twigexDataAllowedTables(tables)["activity"]
+	if slices.Contains(activity, "parameters") || !slices.Contains(activity, "type") || !slices.Contains(activity, "created_at") {
+		t.Errorf("want the activity log without its parameters, got %v", activity)
+	}
+
+	activityLog := byName["activity"]
+	if activityLog.group != "Activity" {
+		t.Errorf("want the activity log in its own group, got %q", activityLog.group)
+	}
+
+	for _, column := range activityLog.columns {
+		if column.name == "user_id" && column.pointsTo != "users" {
+			t.Errorf("want the activity log's user to point to users, got %q", column.pointsTo)
+		}
+	}
 }
 
 func TestLongProjectNamesAreShortenedForTitlesAndFolders(t *testing.T) {
