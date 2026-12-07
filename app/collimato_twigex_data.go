@@ -113,6 +113,96 @@ var peopleTables = []twigexDataTable{
 	},
 }
 
+// activityTables are the log of what people did in Files and Projects. Its
+// parameters are left out: they are free text that can hold file names and
+// other details, and affected_user is always written as user_id.
+var activityTables = []twigexDataTable{
+	{
+		name:  "activity",
+		title: "Activity log",
+		group: "Activity",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "app", title: "App", builderType: builderText},
+			{name: "type", title: "Action", builderType: builderText},
+			{name: "user_id", title: "User", builderType: builderText, pointsTo: "users"},
+			{name: "item_id", title: "Item", builderType: builderText},
+			{name: "parent_id", title: "Parent", builderType: builderText},
+			{name: "created_at", title: "Created at", builderType: builderNumber},
+		},
+	},
+}
+
+// chatTables are channels, messages and who is in which channel. Never a
+// message's text, a channel's header or description, or what someone has
+// read. Times are Unix seconds or milliseconds, as the title says. A
+// channel's msg_count is never lowered when a message is deleted.
+var chatTables = []twigexDataTable{
+	{
+		name:  "channels",
+		title: "Channels",
+		group: "Chat",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "display_name", title: "Name", builderType: builderText},
+			{name: "type", title: "Type (O public, P private, D direct)", builderType: builderText},
+			{name: "msg_count", title: "Messages ever sent", builderType: builderNumber},
+			{name: "last_post", title: "Last message at (Unix ms)", builderType: builderNumber},
+			{name: "created_by", title: "Created by", builderType: builderText, pointsTo: "users"},
+			{name: "created_at", title: "Created at (Unix s)", builderType: builderNumber},
+			{name: "deleted_at", title: "Archived at (Unix s, 0 if not)", builderType: builderNumber},
+		},
+	},
+	{
+		name:  "posts",
+		title: "Messages",
+		group: "Chat",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "channel_id", title: "Channel", builderType: builderText, pointsTo: "channels"},
+			{name: "user_id", title: "Sent by", builderType: builderText, pointsTo: "users"},
+			{name: "reply_id", title: "Reply to", builderType: builderText, pointsTo: "posts"},
+			{name: "type", title: "Kind", builderType: builderText},
+			{name: "created_at", title: "Sent at (Unix ms)", builderType: builderNumber},
+		},
+	},
+	{
+		name:  "channel_members",
+		title: "Channel members",
+		group: "Chat",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "channel_id", title: "Channel", builderType: builderText, pointsTo: "channels"},
+			{name: "user_id", title: "Member", builderType: builderText, pointsTo: "users"},
+			{name: "role", title: "Role", builderType: builderText},
+			{name: "date_joined", title: "Joined at (Unix ms)", builderType: builderNumber},
+		},
+	},
+}
+
+// filesTables are files and folders: who owns them, where, how big, what
+// kind and when. Never their names, which can be private, nor locks; the
+// drives' own settings hold credentials and stay out. Times are Unix seconds.
+var filesTables = []twigexDataTable{
+	{
+		name:  "files",
+		title: "Files and folders",
+		group: "Files",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "owner", title: "Owner", builderType: builderText, pointsTo: "users"},
+			{name: "parent", title: "Folder", builderType: builderText, pointsTo: "files"},
+			{name: "storage", title: "Drive", builderType: builderText},
+			{name: "is_folder", title: "Is folder", builderType: builderYesNo},
+			{name: "type", title: "Type", builderType: builderText},
+			{name: "size", title: "Size (bytes)", builderType: builderNumber},
+			{name: "created_at", title: "Created at (Unix s)", builderType: builderNumber},
+			{name: "modified_at", title: "Modified at (Unix s)", builderType: builderNumber},
+			{name: "deleted_at", title: "In trash since (Unix s, 0 if not)", builderType: builderNumber},
+		},
+	},
+}
+
 // customColumnTypes are the custom columns that hold plain values. Calculated
 // and file columns do not, and a link column's links are in its own table.
 var customColumnTypes = map[string]string{
@@ -180,6 +270,9 @@ func twigexDataCatalog(catalog *model.ProjectCatalog) []twigexDataTable {
 		return strings.Compare(first.title, second.title)
 	})
 
+	tables = append(tables, activityTables...)
+	tables = append(tables, chatTables...)
+	tables = append(tables, filesTables...)
 	tables = append(tables, peopleTables...)
 
 	return tables

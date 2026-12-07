@@ -157,6 +157,79 @@ func TestTheCatalogNamesEveryTableAsTheProjectDoes(t *testing.T) {
 	if slices.Contains(users, "password") || slices.Contains(users, "email") || !slices.Contains(users, "username") {
 		t.Errorf("want users without password or email, got %v", users)
 	}
+
+	activity := twigexDataAllowedTables(tables)["activity"]
+	if slices.Contains(activity, "parameters") || !slices.Contains(activity, "type") || !slices.Contains(activity, "created_at") {
+		t.Errorf("want the activity log without its parameters, got %v", activity)
+	}
+
+	activityLog := byName["activity"]
+	if activityLog.group != "Activity" {
+		t.Errorf("want the activity log in its own group, got %q", activityLog.group)
+	}
+
+	for _, column := range activityLog.columns {
+		if column.name == "user_id" && column.pointsTo != "users" {
+			t.Errorf("want the activity log's user to point to users, got %q", column.pointsTo)
+		}
+	}
+
+	allowed := twigexDataAllowedTables(tables)
+
+	if slices.Contains(allowed["posts"], "message") || !slices.Contains(allowed["posts"], "created_at") {
+		t.Errorf("want messages without their text, got %v", allowed["posts"])
+	}
+
+	if slices.Contains(allowed["channels"], "header") || slices.Contains(allowed["channels"], "description") {
+		t.Errorf("want channels without their header or description, got %v", allowed["channels"])
+	}
+
+	if slices.Contains(allowed["channel_members"], "last_viewed_at") || slices.Contains(allowed["channel_members"], "notify_props") {
+		t.Errorf("want channel members without what they read or their settings, got %v", allowed["channel_members"])
+	}
+
+	wantChatPointers := map[string]string{
+		"posts.channel_id":           "channels",
+		"posts.user_id":              "users",
+		"posts.reply_id":             "posts",
+		"channel_members.channel_id": "channels",
+		"channel_members.user_id":    "users",
+		"channels.created_by":        "users",
+	}
+
+	for key, want := range wantChatPointers {
+		tableName, columnName, _ := strings.Cut(key, ".")
+
+		got := ""
+		for _, column := range byName[tableName].columns {
+			if column.name == columnName {
+				got = column.pointsTo
+			}
+		}
+
+		if got != want {
+			t.Errorf("%s: want it to point to %s, got %q", key, want, got)
+		}
+
+		if byName[tableName].group != "Chat" {
+			t.Errorf("want %s in the Chat group, got %q", tableName, byName[tableName].group)
+		}
+	}
+
+	files := allowed["files"]
+	for _, private := range []string{"name", "displayname", "lock_owner"} {
+		if slices.Contains(files, private) {
+			t.Errorf("want files without %s, got %v", private, files)
+		}
+	}
+
+	if !slices.Contains(files, "size") || byName["files"].group != "Files" {
+		t.Errorf("want files with their size in the Files group, got %v in %q", files, byName["files"].group)
+	}
+
+	if _, found := allowed["storages"]; found {
+		t.Error("want the drives' settings left out")
+	}
 }
 
 func TestLongProjectNamesAreShortenedForTitlesAndFolders(t *testing.T) {

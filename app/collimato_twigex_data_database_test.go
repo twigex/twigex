@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/twigex/twigex/collimato"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store/sqlstore"
 )
@@ -213,6 +214,226 @@ func TestADatasetMadeFromAProjectTableAnswersFromItsRows(t *testing.T) {
 
 	if len(answer.Rows) != 1 || fmt.Sprint(answer.Rows[0][datasetName+".count"]) != "3" {
 		t.Errorf("want 3 tasks counted, got %v", answer.Rows)
+	}
+}
+
+func TestTheActivityLogCountsWhatPeopleDid(t *testing.T) {
+	project := newTwigexDataProject(t)
+	ctx := context.Background()
+
+	actions := []string{model.ActivityFileUpload, model.ActivityFileUpload, model.ActivityTaskCreated}
+	for _, action := range actions {
+		_, err := project.database.Exec(
+			"INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at) VALUES (?, 'test', ?, ?, ?, 'item', 'parent', '{\"name\":\"secret.pdf\"}', 1)",
+			model.NewID(), action, project.member.ID, project.member.ID,
+		)
+		if err != nil {
+			t.Fatalf("add activity: %v", err)
+		}
+	}
+
+	chosen := map[string]any{model.TwigexDataConnectionID: map[string]any{"activity": []any{}}}
+
+	result, appErr := project.app.GenerateDatasets(ctx, project.member, chosen, project.workspace)
+	if appErr != nil || len(result.Created) != 1 {
+		t.Fatalf("GenerateDatasets: %v, %+v", appErr, result)
+	}
+
+	datasetName := result.Created[0]
+	query := model.DataQuery{
+		Dimensions: []string{datasetName + ".type"},
+		Measures:   []string{datasetName + ".count"},
+		Filters:    []model.QueryFilter{{Member: datasetName + ".app", Operator: "equals", Values: []string{"test"}}},
+		Limit:      10,
+	}
+
+	answer, err := project.engine.Query(ctx, project.workspace, query)
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+
+	counts := make(map[string]string)
+	for _, row := range answer.Rows {
+		counts[fmt.Sprint(row[datasetName+".type"])] = fmt.Sprint(row[datasetName+".count"])
+	}
+
+	if counts[model.ActivityFileUpload] != "2" || counts[model.ActivityTaskCreated] != "1" {
+		t.Errorf("want 2 uploads and 1 task made, got %v", counts)
+	}
+
+	withParameters := model.Dataset{
+		Name:         "activity_details",
+		SqlTable:     "activity",
+		ConnectionID: model.TwigexDataConnectionID,
+		Dimensions:   []model.DatasetDimension{{Name: "parameters", SQL: "parameters", Type: "string"}},
+	}
+
+	_, appErr = project.app.SaveDataset(ctx, project.member, project.workspace, withParameters, false)
+	if appErrorID(appErr) != "collimato.twigex_data.not_allowed" {
+		t.Errorf("want the activity's parameters refused, got %v", appErr)
+	}
+}
+
+func TestChatCountsMessagesPerChannelWithoutTheirText(t *testing.T) {
+	project := newTwigexDataProject(t)
+	ctx := context.Background()
+
+	channels := map[string]int{"general": 2, "sales": 1}
+
+	for name, messages := range channels {
+		channelID := model.NewID()
+
+		_, err := project.database.Exec(
+			"INSERT INTO channels (id, type, display_name, name, msg_count, created_by, created_at, updated_at, deleted_at) VALUES (?, 'O', ?, ?, ?, ?, 1, 1, 0)",
+			channelID, name, name, messages, project.member.ID,
+		)
+		if err != nil {
+			t.Fatalf("add channel: %v", err)
+		}
+
+		for range messages {
+			_, err := project.database.Exec(
+				"INSERT INTO posts (id, user_id, channel_id, message, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'private words', 1, 1, 0)",
+				model.NewID(), project.member.ID, channelID,
+			)
+			if err != nil {
+				t.Fatalf("add message: %v", err)
+			}
+		}
+	}
+
+	chosen := map[string]any{model.TwigexDataConnectionID: map[string]any{"channels": []any{}, "posts": []any{}}}
+
+	result, appErr := project.app.GenerateDatasets(ctx, project.member, chosen, project.workspace)
+	if appErr != nil || len(result.Created) != 2 {
+		t.Fatalf("GenerateDatasets: %v, %+v", appErr, result)
+	}
+
+	channelsDataset := collimato.DatasetNameForTable("channels")
+	postsDataset := collimato.DatasetNameForTable("posts")
+
+	join := DatasetEdit{
+		AddJoins: []model.DatasetJoin{{Name: channelsDataset, Relationship: "many_to_one", ThisColumn: "channel_id", OtherColumn: "id"}},
+	}
+
+	if _, appErr := project.app.EditDataset(ctx, project.member, project.workspace, postsDataset, join); appErr != nil {
+		t.Fatalf("join messages to channels: %v", appErr)
+	}
+
+	query := model.DataQuery{
+		Dimensions: []string{channelsDataset + ".display_name"},
+		Measures:   []string{postsDataset + ".count"},
+		Limit:      10,
+	}
+
+	answer, err := project.engine.Query(ctx, project.workspace, query)
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+
+	counts := make(map[string]string)
+	for _, row := range answer.Rows {
+		counts[fmt.Sprint(row[channelsDataset+".display_name"])] = fmt.Sprint(row[postsDataset+".count"])
+	}
+
+	if counts["general"] != "2" || counts["sales"] != "1" {
+		t.Errorf("want 2 messages in general and 1 in sales, got %v", counts)
+	}
+
+	withText := model.Dataset{
+		Name:         "message_texts",
+		SqlTable:     "posts",
+		ConnectionID: model.TwigexDataConnectionID,
+		Dimensions:   []model.DatasetDimension{{Name: "message", SQL: "message", Type: "string"}},
+	}
+
+	_, appErr = project.app.SaveDataset(ctx, project.member, project.workspace, withText, false)
+	if appErrorID(appErr) != "collimato.twigex_data.not_allowed" {
+		t.Errorf("want a message's text refused, got %v", appErr)
+	}
+}
+
+func TestFilesAddUpSizesPerOwnerWithoutTheirNames(t *testing.T) {
+	project := newTwigexDataProject(t)
+	ctx := context.Background()
+
+	sizes := map[string][]int64{project.member.ID: {100, 50}, project.admin.ID: {7}}
+
+	for owner, ownerSizes := range sizes {
+		for _, size := range ownerSizes {
+			_, err := project.database.Exec(
+				"INSERT INTO files (id, owner, parent, storage, name, displayname, size, type, is_folder, created_at, modified_at, deleted_at) VALUES (?, ?, 'root', 'test-drive', 'secret.pdf', 'secret.pdf', ?, 'application/pdf', 0, 1, 1, 0)",
+				model.NewID(), owner, size,
+			)
+			if err != nil {
+				t.Fatalf("add file: %v", err)
+			}
+		}
+	}
+
+	chosen := map[string]any{model.TwigexDataConnectionID: map[string]any{"files": []any{}}}
+
+	result, appErr := project.app.GenerateDatasets(ctx, project.member, chosen, project.workspace)
+	if appErr != nil || len(result.Created) != 1 {
+		t.Fatalf("GenerateDatasets: %v, %+v", appErr, result)
+	}
+
+	datasetName := result.Created[0]
+	measure := DatasetEdit{
+		AddMeasures: []model.DatasetMeasure{{Name: "total_size", Type: "sum", SQL: "size"}},
+	}
+
+	if _, appErr := project.app.EditDataset(ctx, project.member, project.workspace, datasetName, measure); appErr != nil {
+		t.Fatalf("add a total size: %v", appErr)
+	}
+
+	query := model.DataQuery{
+		Dimensions: []string{datasetName + ".owner"},
+		Measures:   []string{datasetName + ".total_size"},
+		Filters:    []model.QueryFilter{{Member: datasetName + ".storage", Operator: "equals", Values: []string{"test-drive"}}},
+		Limit:      10,
+	}
+
+	answer, err := project.engine.Query(ctx, project.workspace, query)
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+
+	totals := make(map[string]string)
+	for _, row := range answer.Rows {
+		totals[fmt.Sprint(row[datasetName+".owner"])] = fmt.Sprint(row[datasetName+".total_size"])
+	}
+
+	if totals[project.member.ID] != "150" || totals[project.admin.ID] != "7" {
+		t.Errorf("want 150 bytes for anna and 7 for boss, got %v", totals)
+	}
+
+	byKind := model.DataQuery{
+		Dimensions: []string{datasetName + ".is_folder"},
+		Measures:   []string{datasetName + ".count"},
+		Filters:    []model.QueryFilter{{Member: datasetName + ".storage", Operator: "equals", Values: []string{"test-drive"}}},
+		Limit:      10,
+	}
+
+	kinds, err := project.engine.Query(ctx, project.workspace, byKind)
+	if err != nil {
+		t.Fatalf("Query by kind: %v", err)
+	}
+
+	if len(kinds.Rows) != 1 || fmt.Sprint(kinds.Rows[0][datasetName+".count"]) != "3" {
+		t.Errorf("want the 3 files counted as not folders, got %v", kinds.Rows)
+	}
+
+	withNames := model.Dataset{
+		Name:         "file_names",
+		SqlTable:     "files",
+		ConnectionID: model.TwigexDataConnectionID,
+		Dimensions:   []model.DatasetDimension{{Name: "displayname", SQL: "displayname", Type: "string"}},
+	}
+
+	_, appErr = project.app.SaveDataset(ctx, project.member, project.workspace, withNames, false)
+	if appErrorID(appErr) != "collimato.twigex_data.not_allowed" {
+		t.Errorf("want file names refused, got %v", appErr)
 	}
 }
 

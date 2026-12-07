@@ -32,6 +32,16 @@ var appMigrations = []appMigration{
 
 		return nil
 	}},
+	{name: "project_tables_collation", run: func(a *App) error {
+		converted, err := a.Store.Workspace.MatchProjectTablesCollation()
+		if len(converted) > 0 {
+			tlog.Infow("Converted project tables to the collation of Twigex's own tables",
+				"tables", len(converted),
+			)
+		}
+
+		return err
+	}},
 }
 
 func (a *App) DoAppMigrations() {
