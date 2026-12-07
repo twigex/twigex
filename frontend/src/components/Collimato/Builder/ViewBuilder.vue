@@ -312,22 +312,16 @@ function memberOptions(name) {
     return [...dims, ...meas];
 }
 
-// joinableDatasets are datasets directly joined to the base (in either direction), so a
-// one-hop join path base.<dataset> resolves.
+// joinableDatasets are the datasets the base itself joins to, so the path
+// base.<dataset> resolves: a view follows joins only in the direction they
+// were made, so one that only joins to the base cannot be added.
 const joinableDatasets = computed(() => {
     if (!baseDataset.value) return [];
-    const set = new Set();
+
     const base = props.existingDatasets.find((c) => c.name === baseDataset.value);
+    const joinedNames = (base?.model?.joins || []).map((j) => j.name);
 
-    (base?.model?.joins || []).forEach((j) => set.add(j.name));
-    props.existingDatasets.forEach((c) => {
-        if (c.name === baseDataset.value) return;
-        if ((c.model?.joins || []).some((j) => j.name === baseDataset.value)) {
-            set.add(c.name);
-        }
-    });
-
-    return [...set];
+    return joinedNames.filter((name) => datasetNames.value.includes(name));
 });
 
 // A dataset can only be joined into the view once; offer each row the datasets not

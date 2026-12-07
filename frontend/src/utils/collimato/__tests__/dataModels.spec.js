@@ -12,7 +12,7 @@ describe("toDataModels", () => {
                     name: "orders",
                     title: "Orders",
                     isView: false,
-                    joinGroup: 1,
+                    reaches: ["stores"],
                     fields: [
                         {
                             key: "orders.country",
@@ -42,7 +42,7 @@ describe("toDataModels", () => {
                 title: "Orders",
                 folder: "",
                 isView: false,
-                join: 1,
+                reaches: ["stores"],
                 dimensions: [
                     {
                         name: "orders.country",

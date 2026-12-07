@@ -9,7 +9,7 @@ import en from "@/i18n/en.json";
 const dataModels = [
     {
         table: "earthquakes",
-        join: 0,
+        reaches: [],
         dimensions: [
             {
                 name: "earthquakes.magnitude",

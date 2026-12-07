@@ -13,7 +13,7 @@ function setup(chartType = "bar") {
 describe("loadLayer", () => {
     const model = {
         table: "earthquakes",
-        join: 0,
+        reaches: [],
         measures: [],
         dimensions: [{ name: "earthquakes.latitude" }, { name: "earthquakes.longitude" }],
     };
@@ -258,7 +258,7 @@ describe("loadLayer", () => {
 describe("layer filters", () => {
     const model = {
         table: "earthquakes",
-        join: 0,
+        reaches: [],
         measures: [],
         dimensions: [{ name: "earthquakes.latitude" }, { name: "earthquakes.longitude" }],
     };
@@ -380,21 +380,21 @@ describe("layer filters", () => {
 describe("map layers over joined models", () => {
     const trips = {
         table: "taxi_trips",
-        join: 1,
+        reaches: ["pickup_zone"],
         measures: [],
         dimensions: [{ name: "taxi_trips.pu_location_id" }, { name: "taxi_trips.fare_amount" }],
     };
 
     const pickup = {
         table: "pickup_zone",
-        join: 1,
+        reaches: [],
         measures: [],
         dimensions: [{ name: "pickup_zone.latitude" }, { name: "pickup_zone.longitude" }],
     };
 
     const unrelated = {
         table: "weather",
-        join: 2,
+        reaches: [],
         measures: [],
         dimensions: [{ name: "weather.temp" }],
     };
@@ -491,7 +491,7 @@ describe("map layers over joined models", () => {
 describe("row limits", () => {
     const model = {
         table: "t",
-        join: 0,
+        reaches: [],
         measures: [],
         dimensions: [{ name: "t.lat" }, { name: "t.long" }],
     };
@@ -576,7 +576,7 @@ describe("row limits", () => {
 describe("config changes that alter the query", () => {
     const model = {
         table: "t",
-        join: 0,
+        reaches: [],
         measures: [],
         dimensions: [{ name: "t.lat" }, { name: "t.long" }, { name: "t.zone" }, { name: "t.fare" }],
     };

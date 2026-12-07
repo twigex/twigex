@@ -17,9 +17,10 @@ type DatasetFields struct {
 
 	FolderID string `json:"folderId,omitempty"`
 
-	// JoinGroup is shared by datasets joined to each other, in either
-	// direction. 0 for a dataset without joins, and for a view.
-	JoinGroup int `json:"joinGroup"`
+	// Reaches names the datasets this one's joins lead to, one join after
+	// another, in the direction each was made. A chart on it may use their
+	// fields too. Empty for a view, which brings its fields itself.
+	Reaches []string `json:"reaches"`
 
 	Fields []Field `json:"fields"`
 }

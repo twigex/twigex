@@ -13,7 +13,7 @@ import { defaultLayerConfig } from "@/utils/collimato/mapLayerTypes.js";
 const dataModels = [
     {
         table: "taxi_trips",
-        join: 1,
+        reaches: [],
         dimensions: [{ name: "taxi_trips.fare_amount", title: "Fare" }],
         measures: [],
     },

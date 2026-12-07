@@ -127,21 +127,43 @@ func TestFieldListForDataset(t *testing.T) {
 	}
 }
 
-func TestFieldListGroupsJoinedDatasets(t *testing.T) {
+// A chart on a dataset may use the datasets its joins lead to, one join
+// after another, but not the ones that only join to it: a query follows
+// joins only in the direction they were made.
+func TestFieldListSaysWhichDatasetsEachReaches(t *testing.T) {
 	models := answerModels()
-	fieldList := FieldListFor(models, queryengine.ListFields(models), answerLabels())
 
-	orders := findDatasetFields(t, fieldList, "orders")
-	stores := findDatasetFields(t, fieldList, "stores")
-	visits := findDatasetFields(t, fieldList, "website_visits")
-	sales := findDatasetFields(t, fieldList, "sales")
-
-	if orders.JoinGroup == 0 || orders.JoinGroup != stores.JoinGroup {
-		t.Errorf("orders and stores are joined but in groups %d and %d", orders.JoinGroup, stores.JoinGroup)
+	regions := queryengine.Dataset{
+		Name: "regions", Table: "regions", ConnectionID: "connection-1",
+		Dimensions: []queryengine.Dimension{{Name: "id", Type: queryengine.FieldTypeNumber, SQL: "id", IsPrimaryKey: true}},
 	}
 
-	if visits.JoinGroup != 0 || sales.JoinGroup != 0 {
-		t.Errorf("want no group without joins, got %d and %d", visits.JoinGroup, sales.JoinGroup)
+	for position, dataset := range models.Datasets {
+		if dataset.Name == "stores" {
+			models.Datasets[position].Joins = []queryengine.Join{
+				{OtherDataset: "regions", Relationship: queryengine.ManyToOne, Column: "region_id", OtherColumn: "id"},
+				{OtherDataset: "returns", Relationship: queryengine.ManyToOne, Column: "id", OtherColumn: "store_id"},
+			}
+		}
+	}
+
+	models.Datasets = append(models.Datasets, regions)
+
+	fieldList := FieldListFor(models, queryengine.ListFields(models), answerLabels())
+
+	want := map[string][]string{
+		"orders":         {"regions", "stores"},
+		"stores":         {"regions"},
+		"regions":        {},
+		"website_visits": {},
+		"sales":          {},
+	}
+
+	for name, wantReaches := range want {
+		got := findDatasetFields(t, fieldList, name).Reaches
+		if !slices.Equal(got, wantReaches) {
+			t.Errorf("%s: want it to reach %v, got %v", name, wantReaches, got)
+		}
 	}
 }
 

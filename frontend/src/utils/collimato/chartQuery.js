@@ -64,19 +64,16 @@ export function buildQuery({
     return query;
 }
 
+// joinableDataModels are the chosen model and the ones its joins reach: a
+// query follows joins only in the direction they were made, so a dataset
+// that only joins to the chosen one cannot be read with it.
 export function joinableDataModels(dataModels, selectedModel) {
     if (!selectedModel) {
         return [];
     }
 
-    if (!(selectedModel.join > 0)) {
-        return [selectedModel];
-    }
+    const reached = selectedModel.reaches ?? [];
+    const reachedModels = dataModels.filter((model) => reached.includes(model.table));
 
-    return [
-        selectedModel,
-        ...dataModels.filter(
-            (model) => model.table != selectedModel.table && model.join == selectedModel.join,
-        ),
-    ];
+    return [selectedModel, ...reachedModels];
 }

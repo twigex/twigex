@@ -277,7 +277,7 @@ describe("useChartBuilder", () => {
             const { builder } = setup("line");
             const model = {
                 table: "orders",
-                join: 0,
+                reaches: [],
                 measures: [],
                 dimensions: [],
             };
@@ -326,7 +326,7 @@ describe("useChartBuilder", () => {
 
             builder.selectModel({
                 table: "orders",
-                join: 0,
+                reaches: [],
                 measures: [],
                 dimensions: [],
             });
@@ -342,7 +342,7 @@ describe("useChartBuilder", () => {
             builder.dataModels.value = [
                 {
                     table: "orders",
-                    join: 0,
+                    reaches: [],
                     measures: [measure("orders.count")],
                     dimensions: [
                         dimension("orders.status", "string"),
@@ -446,7 +446,7 @@ describe("useChartBuilder", () => {
         builder.dataModels.value = [
             {
                 table: "orders",
-                join: 0,
+                reaches: [],
                 measures: [],
                 dimensions: [
                     dimension("orders.created_at", "time"),
@@ -455,7 +455,7 @@ describe("useChartBuilder", () => {
             },
             {
                 table: "events",
-                join: 0,
+                reaches: [],
                 measures: [],
                 dimensions: [dimension("events.at", "time")],
             },
