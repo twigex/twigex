@@ -144,28 +144,27 @@ describe("buildQuery", () => {
 });
 
 describe("joinableDataModels", () => {
-    const orders = { table: "orders", join: 1 };
-    const customers = { table: "customers", join: 1 };
-    const events = { table: "events", join: 2 };
-    const standalone = { table: "standalone", join: 0 };
-    const all = [orders, customers, events, standalone];
+    const orders = { table: "orders", reaches: ["customers", "regions"] };
+    const customers = { table: "customers", reaches: ["regions"] };
+    const regions = { table: "regions", reaches: [] };
+    const returns = { table: "returns", reaches: ["orders", "customers", "regions"] };
+    const standalone = { table: "standalone", reaches: [] };
+    const all = [orders, customers, regions, returns, standalone];
 
     it("returns nothing when no model is selected", () => {
         expect(joinableDataModels(all, null)).toEqual([]);
     });
 
-    it("returns the selected model plus others in its join group", () => {
-        expect(joinableDataModels(all, orders)).toEqual([orders, customers]);
+    it("returns the selected model plus the ones its joins reach", () => {
+        expect(joinableDataModels(all, orders)).toEqual([orders, customers, regions]);
+    });
+
+    it("leaves out models that only join to the selected one", () => {
+        expect(joinableDataModels(all, customers)).toEqual([customers, regions]);
+        expect(joinableDataModels(all, regions)).toEqual([regions]);
     });
 
     it("returns only the selected model when it joins nothing", () => {
         expect(joinableDataModels(all, standalone)).toEqual([standalone]);
-    });
-
-    it("puts the selected model first and never repeats it", () => {
-        const result = joinableDataModels(all, customers);
-
-        expect(result[0]).toBe(customers);
-        expect(result.filter((m) => m.table === "customers")).toHaveLength(1);
     });
 });

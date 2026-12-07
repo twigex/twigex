@@ -379,3 +379,40 @@ func TestSavingATitleAndFolder(t *testing.T) {
 		t.Errorf("want a view in a folder the workspace does not have refused, got %v", appErr)
 	}
 }
+
+// A view follows joins only in the direction they were made, so the builder
+// cannot save a part that goes against one.
+func TestSavingAViewRefusesAPathAgainstAJoin(t *testing.T) {
+	orders := model.Dataset{
+		Name:         "orders",
+		SqlTable:     "orders",
+		ConnectionID: "c1",
+		Dimensions:   []model.DatasetDimension{{Name: "id", SQL: "id", Type: "number"}, {Name: "store_id", SQL: "store_id", Type: "number"}},
+		Joins:        []model.DatasetJoin{{Name: "stores", Relationship: "many_to_one", ThisColumn: "store_id", OtherColumn: "id"}},
+	}
+
+	files := newFakeDataModelFiles(
+		model.CollimatoWorkspaceFile{Name: "stores", FileType: model.CollimatoFileTypeDataset, BuilderModel: builderModelText(t, storesDataset())},
+		model.CollimatoWorkspaceFile{Name: "orders", FileType: model.CollimatoFileTypeDataset, BuilderModel: builderModelText(t, orders)},
+	)
+	a := dataModelApp(files)
+
+	alongTheJoin := model.View{
+		Name:  "orders_by_store",
+		Parts: []model.ViewPart{{JoinPath: "orders", Includes: []string{"id"}}, {JoinPath: "orders.stores", Includes: []string{"*"}, Prefix: true}},
+	}
+
+	if _, appErr := a.SaveView(context.Background(), admin(), "ws1", alongTheJoin, false); appErr != nil {
+		t.Errorf("want a view along the join saved, got %v", appErr)
+	}
+
+	againstTheJoin := model.View{
+		Name:  "stores_with_orders",
+		Parts: []model.ViewPart{{JoinPath: "stores", Includes: []string{"*"}}, {JoinPath: "stores.orders", Includes: []string{"id"}, Prefix: true}},
+	}
+
+	_, appErr := a.SaveView(context.Background(), admin(), "ws1", againstTheJoin, false)
+	if appErr == nil || appErr.ID != "datamodel.model_has_errors" {
+		t.Errorf("want a view against the join refused, got %v", appErr)
+	}
+}

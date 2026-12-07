@@ -345,6 +345,10 @@ func (a *App) SaveView(ctx context.Context, user model.User, workspaceID string,
 		}
 	}
 
+	if appErr := a.checkNewModelErrors(workspaceID, model.CollimatoFileTypeView, m.Name, m); appErr != nil {
+		return nil, appErr
+	}
+
 	return a.saveBuilderModel(user, workspaceID, m.Name, model.CollimatoFileTypeView, m, overwrite)
 }
 

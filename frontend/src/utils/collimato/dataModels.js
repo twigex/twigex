@@ -16,8 +16,8 @@ function fieldsOfKind(dataset, kind) {
 
 // toDataModels lists the server's field list the way the chart, dashboard and
 // role screens use it: each dataset or view by name (also as table), its title,
-// its folder's path from the workspace's folders, its join group, and its
-// dimensions and measures, each field named by its key.
+// its folder's path from the workspace's folders, the datasets its joins reach,
+// and its dimensions and measures, each field named by its key.
 export function toDataModels(fieldList, folders = []) {
     const paths = folderPaths(folders);
 
@@ -27,7 +27,7 @@ export function toDataModels(fieldList, folders = []) {
         title: dataset.title,
         folder: paths.get(dataset.folderId) ?? "",
         isView: dataset.isView,
-        join: dataset.joinGroup,
+        reaches: dataset.reaches ?? [],
         dimensions: fieldsOfKind(dataset, "dimension"),
         measures: fieldsOfKind(dataset, "measure"),
     }));

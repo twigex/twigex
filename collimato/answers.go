@@ -24,7 +24,14 @@ var builderMeasureTypes = map[queryengine.MeasureType]string{
 // Twigex's titles and folders. A dataset or view with errors is left out;
 // ModelErrors lists it.
 func FieldListFor(models queryengine.Models, engineFieldList queryengine.FieldList, labels Labels) FieldList {
-	joinGroups := joinGroupNumbers(models)
+	usable := make(map[string]bool)
+	for _, source := range engineFieldList.Sources {
+		if !source.IsView && len(source.Errors) == 0 {
+			usable[source.Name] = true
+		}
+	}
+
+	reaches := reachableDatasets(models, usable)
 
 	fieldList := FieldList{Datasets: []DatasetFields{}}
 
@@ -35,13 +42,18 @@ func FieldListFor(models queryengine.Models, engineFieldList queryengine.FieldLi
 
 		datasetTitle := labels.modelTitle(dataset.Name)
 
+		datasetReaches := reaches[dataset.Name]
+		if datasetReaches == nil {
+			datasetReaches = []string{}
+		}
+
 		datasetFields := DatasetFields{
-			Name:      dataset.Name,
-			Title:     datasetTitle,
-			FolderID:  labels.folderIDs[dataset.Name],
-			IsView:    dataset.IsView,
-			JoinGroup: joinGroups[dataset.Name],
-			Fields:    []Field{},
+			Name:     dataset.Name,
+			Title:    datasetTitle,
+			FolderID: labels.folderIDs[dataset.Name],
+			IsView:   dataset.IsView,
+			Reaches:  datasetReaches,
+			Fields:   []Field{},
 		}
 
 		for _, engineField := range dataset.Fields {
@@ -67,59 +79,48 @@ func FieldListFor(models queryengine.Models, engineFieldList queryengine.FieldLi
 	return fieldList
 }
 
-// joinGroupNumbers numbers the groups of datasets joined to each other, in
-// either direction, in name order. A dataset without joins has none (0).
-func joinGroupNumbers(models queryengine.Models) map[string]int {
-	neighbours := make(map[string][]string)
-
-	knownDatasets := make(map[string]bool, len(models.Datasets))
-	for _, dataset := range models.Datasets {
-		knownDatasets[dataset.Name] = true
-	}
-
+// reachableDatasets gives, for each dataset, the datasets its joins lead to,
+// one join after another, in the direction each join was made: the ones a
+// query starting from it can read. Datasets that cannot be used are left out.
+func reachableDatasets(models queryengine.Models, usable map[string]bool) map[string][]string {
+	joinsOf := make(map[string][]string, len(models.Datasets))
 	for _, dataset := range models.Datasets {
 		for _, join := range dataset.Joins {
-			if !knownDatasets[join.OtherDataset] {
-				continue
-			}
-
-			neighbours[dataset.Name] = append(neighbours[dataset.Name], join.OtherDataset)
-			neighbours[join.OtherDataset] = append(neighbours[join.OtherDataset], dataset.Name)
+			joinsOf[dataset.Name] = append(joinsOf[dataset.Name], join.OtherDataset)
 		}
 	}
 
-	joinedNames := make([]string, 0, len(neighbours))
-	for name := range neighbours {
-		joinedNames = append(joinedNames, name)
-	}
+	reaches := make(map[string][]string, len(models.Datasets))
 
-	sort.Strings(joinedNames)
-
-	groups := make(map[string]int)
-	nextGroup := 1
-
-	for _, name := range joinedNames {
-		if groups[name] != 0 {
+	for _, dataset := range models.Datasets {
+		if !usable[dataset.Name] {
 			continue
 		}
 
-		markGroup(name, nextGroup, neighbours, groups)
-		nextGroup++
+		reached := map[string]bool{dataset.Name: true}
+		waiting := []string{dataset.Name}
+		found := []string{}
+
+		for len(waiting) > 0 {
+			current := waiting[0]
+			waiting = waiting[1:]
+
+			for _, other := range joinsOf[current] {
+				if reached[other] || !usable[other] {
+					continue
+				}
+
+				reached[other] = true
+				found = append(found, other)
+				waiting = append(waiting, other)
+			}
+		}
+
+		sort.Strings(found)
+		reaches[dataset.Name] = found
 	}
 
-	return groups
-}
-
-func markGroup(name string, group int, neighbours map[string][]string, groups map[string]int) {
-	if groups[name] != 0 {
-		return
-	}
-
-	groups[name] = group
-
-	for _, neighbour := range neighbours[name] {
-		markGroup(neighbour, group, neighbours, groups)
-	}
+	return reaches
 }
 
 // UnsupportedHasErrors is a model the engine read but cannot use, such as a

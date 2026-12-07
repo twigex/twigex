@@ -4,6 +4,7 @@
 import { ref } from "vue";
 import { transformData } from "@/utils/collimato/charts/chartDrawing.js";
 import { drillDownFilters, filterMembers } from "@/utils/collimato/charts/drillDown.js";
+import { joinableDataModels } from "@/utils/collimato/chartQuery.js";
 import { useChartDisplay } from "@/composables/collimato/useChartDisplay.js";
 
 export function useDashboardDrillDown({ charts, widgets, dataModels, contextMenu, loadQuery }) {
@@ -55,7 +56,7 @@ export function useDashboardDrillDown({ charts, widgets, dataModels, contextMenu
             return [];
         }
 
-        const related = root.join > 0 ? models.filter((model) => model.join === root.join) : [root];
+        const related = joinableDataModels(models, root);
 
         related.forEach((model) => {
             (model.dimensions ?? []).forEach((dimension) => {

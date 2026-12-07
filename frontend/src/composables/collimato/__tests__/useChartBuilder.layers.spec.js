@@ -153,7 +153,7 @@ describe("layer config and coordinates", () => {
         builder.dataModels.value = [
             {
                 table: "earthquakes",
-                join: 0,
+                reaches: [],
                 measures: [],
                 dimensions: [{ name: "earthquakes.latitude" }, { name: "earthquakes.longitude" }],
             },
@@ -271,7 +271,7 @@ describe("layer lifecycle", () => {
         builder.dataModels.value = [
             {
                 table: "earthquakes",
-                join: 0,
+                reaches: [],
                 measures: [],
                 dimensions: [
                     { name: "earthquakes.latitude" },
@@ -279,7 +279,7 @@ describe("layer lifecycle", () => {
                     { name: "earthquakes.magnitude" },
                 ],
             },
-            { table: "orders", join: 0, measures: [], dimensions: [] },
+            { table: "orders", reaches: [], measures: [], dimensions: [] },
         ];
 
         return { builder, loadData };
