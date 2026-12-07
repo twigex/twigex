@@ -353,6 +353,90 @@ func TestChatCountsMessagesPerChannelWithoutTheirText(t *testing.T) {
 	}
 }
 
+func TestFilesAddUpSizesPerOwnerWithoutTheirNames(t *testing.T) {
+	project := newTwigexDataProject(t)
+	ctx := context.Background()
+
+	sizes := map[string][]int64{project.member.ID: {100, 50}, project.admin.ID: {7}}
+
+	for owner, ownerSizes := range sizes {
+		for _, size := range ownerSizes {
+			_, err := project.database.Exec(
+				"INSERT INTO files (id, owner, parent, storage, name, displayname, size, type, is_folder, created_at, modified_at, deleted_at) VALUES (?, ?, 'root', 'test-drive', 'secret.pdf', 'secret.pdf', ?, 'application/pdf', 0, 1, 1, 0)",
+				model.NewID(), owner, size,
+			)
+			if err != nil {
+				t.Fatalf("add file: %v", err)
+			}
+		}
+	}
+
+	chosen := map[string]any{model.TwigexDataConnectionID: map[string]any{"files": []any{}}}
+
+	result, appErr := project.app.GenerateDatasets(ctx, project.member, chosen, project.workspace)
+	if appErr != nil || len(result.Created) != 1 {
+		t.Fatalf("GenerateDatasets: %v, %+v", appErr, result)
+	}
+
+	datasetName := result.Created[0]
+	measure := DatasetEdit{
+		AddMeasures: []model.DatasetMeasure{{Name: "total_size", Type: "sum", SQL: "size"}},
+	}
+
+	if _, appErr := project.app.EditDataset(ctx, project.member, project.workspace, datasetName, measure); appErr != nil {
+		t.Fatalf("add a total size: %v", appErr)
+	}
+
+	query := model.DataQuery{
+		Dimensions: []string{datasetName + ".owner"},
+		Measures:   []string{datasetName + ".total_size"},
+		Filters:    []model.QueryFilter{{Member: datasetName + ".storage", Operator: "equals", Values: []string{"test-drive"}}},
+		Limit:      10,
+	}
+
+	answer, err := project.engine.Query(ctx, project.workspace, query)
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+
+	totals := make(map[string]string)
+	for _, row := range answer.Rows {
+		totals[fmt.Sprint(row[datasetName+".owner"])] = fmt.Sprint(row[datasetName+".total_size"])
+	}
+
+	if totals[project.member.ID] != "150" || totals[project.admin.ID] != "7" {
+		t.Errorf("want 150 bytes for anna and 7 for boss, got %v", totals)
+	}
+
+	byKind := model.DataQuery{
+		Dimensions: []string{datasetName + ".is_folder"},
+		Measures:   []string{datasetName + ".count"},
+		Filters:    []model.QueryFilter{{Member: datasetName + ".storage", Operator: "equals", Values: []string{"test-drive"}}},
+		Limit:      10,
+	}
+
+	kinds, err := project.engine.Query(ctx, project.workspace, byKind)
+	if err != nil {
+		t.Fatalf("Query by kind: %v", err)
+	}
+
+	if len(kinds.Rows) != 1 || fmt.Sprint(kinds.Rows[0][datasetName+".count"]) != "3" {
+		t.Errorf("want the 3 files counted as not folders, got %v", kinds.Rows)
+	}
+
+	withNames := model.Dataset{
+		Name:         "file_names",
+		SqlTable:     "files",
+		ConnectionID: model.TwigexDataConnectionID,
+		Dimensions:   []model.DatasetDimension{{Name: "displayname", SQL: "displayname", Type: "string"}},
+	}
+
+	_, appErr = project.app.SaveDataset(ctx, project.member, project.workspace, withNames, false)
+	if appErrorID(appErr) != "collimato.twigex_data.not_allowed" {
+		t.Errorf("want file names refused, got %v", appErr)
+	}
+}
+
 func TestTwigexDataRefusesWhatItDoesNotAllow(t *testing.T) {
 	project := newTwigexDataProject(t)
 	ctx := context.Background()
