@@ -216,6 +216,63 @@ func TestADatasetMadeFromAProjectTableAnswersFromItsRows(t *testing.T) {
 	}
 }
 
+func TestTheActivityLogCountsWhatPeopleDid(t *testing.T) {
+	project := newTwigexDataProject(t)
+	ctx := context.Background()
+
+	actions := []string{model.ActivityFileUpload, model.ActivityFileUpload, model.ActivityTaskCreated}
+	for _, action := range actions {
+		_, err := project.database.Exec(
+			"INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at) VALUES (?, 'test', ?, ?, ?, 'item', 'parent', '{\"name\":\"secret.pdf\"}', 1)",
+			model.NewID(), action, project.member.ID, project.member.ID,
+		)
+		if err != nil {
+			t.Fatalf("add activity: %v", err)
+		}
+	}
+
+	chosen := map[string]any{model.TwigexDataConnectionID: map[string]any{"activity": []any{}}}
+
+	result, appErr := project.app.GenerateDatasets(ctx, project.member, chosen, project.workspace)
+	if appErr != nil || len(result.Created) != 1 {
+		t.Fatalf("GenerateDatasets: %v, %+v", appErr, result)
+	}
+
+	datasetName := result.Created[0]
+	query := model.DataQuery{
+		Dimensions: []string{datasetName + ".type"},
+		Measures:   []string{datasetName + ".count"},
+		Filters:    []model.QueryFilter{{Member: datasetName + ".app", Operator: "equals", Values: []string{"test"}}},
+		Limit:      10,
+	}
+
+	answer, err := project.engine.Query(ctx, project.workspace, query)
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+
+	counts := make(map[string]string)
+	for _, row := range answer.Rows {
+		counts[fmt.Sprint(row[datasetName+".type"])] = fmt.Sprint(row[datasetName+".count"])
+	}
+
+	if counts[model.ActivityFileUpload] != "2" || counts[model.ActivityTaskCreated] != "1" {
+		t.Errorf("want 2 uploads and 1 task made, got %v", counts)
+	}
+
+	withParameters := model.Dataset{
+		Name:         "activity_details",
+		SqlTable:     "activity",
+		ConnectionID: model.TwigexDataConnectionID,
+		Dimensions:   []model.DatasetDimension{{Name: "parameters", SQL: "parameters", Type: "string"}},
+	}
+
+	_, appErr = project.app.SaveDataset(ctx, project.member, project.workspace, withParameters, false)
+	if appErrorID(appErr) != "collimato.twigex_data.not_allowed" {
+		t.Errorf("want the activity's parameters refused, got %v", appErr)
+	}
+}
+
 func TestTwigexDataRefusesWhatItDoesNotAllow(t *testing.T) {
 	project := newTwigexDataProject(t)
 	ctx := context.Background()
