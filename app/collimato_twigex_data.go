@@ -133,6 +133,53 @@ var activityTables = []twigexDataTable{
 	},
 }
 
+// chatTables are channels, messages and who is in which channel. Never a
+// message's text, a channel's header or description, or what someone has
+// read. Times are Unix seconds or milliseconds, as the title says. A
+// channel's msg_count is never lowered when a message is deleted.
+var chatTables = []twigexDataTable{
+	{
+		name:  "channels",
+		title: "Channels",
+		group: "Chat",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "display_name", title: "Name", builderType: builderText},
+			{name: "type", title: "Type (O public, P private, D direct)", builderType: builderText},
+			{name: "msg_count", title: "Messages ever sent", builderType: builderNumber},
+			{name: "last_post", title: "Last message at (Unix ms)", builderType: builderNumber},
+			{name: "created_by", title: "Created by", builderType: builderText, pointsTo: "users"},
+			{name: "created_at", title: "Created at (Unix s)", builderType: builderNumber},
+			{name: "deleted_at", title: "Archived at (Unix s, 0 if not)", builderType: builderNumber},
+		},
+	},
+	{
+		name:  "posts",
+		title: "Messages",
+		group: "Chat",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "channel_id", title: "Channel", builderType: builderText, pointsTo: "channels"},
+			{name: "user_id", title: "Sent by", builderType: builderText, pointsTo: "users"},
+			{name: "reply_id", title: "Reply to", builderType: builderText, pointsTo: "posts"},
+			{name: "type", title: "Kind", builderType: builderText},
+			{name: "created_at", title: "Sent at (Unix ms)", builderType: builderNumber},
+		},
+	},
+	{
+		name:  "channel_members",
+		title: "Channel members",
+		group: "Chat",
+		columns: []twigexDataColumn{
+			{name: "id", title: "ID", builderType: builderText},
+			{name: "channel_id", title: "Channel", builderType: builderText, pointsTo: "channels"},
+			{name: "user_id", title: "Member", builderType: builderText, pointsTo: "users"},
+			{name: "role", title: "Role", builderType: builderText},
+			{name: "date_joined", title: "Joined at (Unix ms)", builderType: builderNumber},
+		},
+	},
+}
+
 // customColumnTypes are the custom columns that hold plain values. Calculated
 // and file columns do not, and a link column's links are in its own table.
 var customColumnTypes = map[string]string{
@@ -201,6 +248,7 @@ func twigexDataCatalog(catalog *model.ProjectCatalog) []twigexDataTable {
 	})
 
 	tables = append(tables, activityTables...)
+	tables = append(tables, chatTables...)
 	tables = append(tables, peopleTables...)
 
 	return tables

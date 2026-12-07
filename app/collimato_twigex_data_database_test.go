@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/twigex/twigex/collimato"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store/sqlstore"
 )
@@ -270,6 +271,85 @@ func TestTheActivityLogCountsWhatPeopleDid(t *testing.T) {
 	_, appErr = project.app.SaveDataset(ctx, project.member, project.workspace, withParameters, false)
 	if appErrorID(appErr) != "collimato.twigex_data.not_allowed" {
 		t.Errorf("want the activity's parameters refused, got %v", appErr)
+	}
+}
+
+func TestChatCountsMessagesPerChannelWithoutTheirText(t *testing.T) {
+	project := newTwigexDataProject(t)
+	ctx := context.Background()
+
+	channels := map[string]int{"general": 2, "sales": 1}
+
+	for name, messages := range channels {
+		channelID := model.NewID()
+
+		_, err := project.database.Exec(
+			"INSERT INTO channels (id, type, display_name, name, msg_count, created_by, created_at, updated_at, deleted_at) VALUES (?, 'O', ?, ?, ?, ?, 1, 1, 0)",
+			channelID, name, name, messages, project.member.ID,
+		)
+		if err != nil {
+			t.Fatalf("add channel: %v", err)
+		}
+
+		for range messages {
+			_, err := project.database.Exec(
+				"INSERT INTO posts (id, user_id, channel_id, message, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 'private words', 1, 1, 0)",
+				model.NewID(), project.member.ID, channelID,
+			)
+			if err != nil {
+				t.Fatalf("add message: %v", err)
+			}
+		}
+	}
+
+	chosen := map[string]any{model.TwigexDataConnectionID: map[string]any{"channels": []any{}, "posts": []any{}}}
+
+	result, appErr := project.app.GenerateDatasets(ctx, project.member, chosen, project.workspace)
+	if appErr != nil || len(result.Created) != 2 {
+		t.Fatalf("GenerateDatasets: %v, %+v", appErr, result)
+	}
+
+	channelsDataset := collimato.DatasetNameForTable("channels")
+	postsDataset := collimato.DatasetNameForTable("posts")
+
+	join := DatasetEdit{
+		AddJoins: []model.DatasetJoin{{Name: channelsDataset, Relationship: "many_to_one", ThisColumn: "channel_id", OtherColumn: "id"}},
+	}
+
+	if _, appErr := project.app.EditDataset(ctx, project.member, project.workspace, postsDataset, join); appErr != nil {
+		t.Fatalf("join messages to channels: %v", appErr)
+	}
+
+	query := model.DataQuery{
+		Dimensions: []string{channelsDataset + ".display_name"},
+		Measures:   []string{postsDataset + ".count"},
+		Limit:      10,
+	}
+
+	answer, err := project.engine.Query(ctx, project.workspace, query)
+	if err != nil {
+		t.Fatalf("Query: %v", err)
+	}
+
+	counts := make(map[string]string)
+	for _, row := range answer.Rows {
+		counts[fmt.Sprint(row[channelsDataset+".display_name"])] = fmt.Sprint(row[postsDataset+".count"])
+	}
+
+	if counts["general"] != "2" || counts["sales"] != "1" {
+		t.Errorf("want 2 messages in general and 1 in sales, got %v", counts)
+	}
+
+	withText := model.Dataset{
+		Name:         "message_texts",
+		SqlTable:     "posts",
+		ConnectionID: model.TwigexDataConnectionID,
+		Dimensions:   []model.DatasetDimension{{Name: "message", SQL: "message", Type: "string"}},
+	}
+
+	_, appErr = project.app.SaveDataset(ctx, project.member, project.workspace, withText, false)
+	if appErrorID(appErr) != "collimato.twigex_data.not_allowed" {
+		t.Errorf("want a message's text refused, got %v", appErr)
 	}
 }
 
