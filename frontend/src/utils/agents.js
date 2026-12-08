@@ -49,6 +49,28 @@ function toolCallState(toolCallId, results, unanswered) {
     return agentToolCallStates.Done;
 }
 
+// A summary holds the turns before the one it was made in, so it is shown
+// above that turn's question.
+function addSummaryRow(rows, message) {
+    const summaryRow = {
+        id: message.id,
+        role: message.role,
+        text: message.text || "",
+        toolCalls: [],
+        createdAt: message.created_at || 0,
+    };
+
+    const questionIndex = rows.findLastIndex((row) => row.role === agentRoles.User);
+
+    if (questionIndex === -1) {
+        rows.push(summaryRow);
+
+        return;
+    }
+
+    rows.splice(questionIndex, 0, summaryRow);
+}
+
 // One reply can be saved as several agent messages: one per tool step, then
 // the answer. Chat shows a reply as one message, so they are joined here.
 export function conversationRows(messages, unanswered = {}) {
@@ -61,6 +83,12 @@ export function conversationRows(messages, unanswered = {}) {
 
     for (const message of messages) {
         if (message.role === agentRoles.ToolResult) {
+            continue;
+        }
+
+        if (message.role === agentRoles.Summary) {
+            addSummaryRow(rows, message);
+
             continue;
         }
 

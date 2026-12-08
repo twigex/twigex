@@ -166,11 +166,18 @@ function openThread(thread) {
 }
 
 // A thread the agent is writing in cannot be archived or deleted until the
-// reply ends.
+// reply ends, nor summarized while an action waits for a decision.
 function threadMenuItems(thread) {
     const items = [{ label: t.value("common.button.rename"), action: openRenameDialog }];
 
-    if (thread.reply_status !== agentReplyStatus.Writing) {
+    const writing = thread.reply_status === agentReplyStatus.Writing;
+    const waiting = thread.reply_status === agentReplyStatus.NeedsApproval;
+
+    if (!writing && !waiting) {
+        items.push({ label: t.value("agents.summarize_thread.button"), action: summarizeThread });
+    }
+
+    if (!writing) {
         items.push({ label: t.value("agents.archive_thread.button"), action: archiveThread });
         items.push({ label: t.value("common.button.delete"), action: openDeleteDialog });
     }
@@ -183,6 +190,10 @@ function archivedMenuItems() {
         { label: t.value("agents.unarchive_thread.button"), action: unarchiveThread },
         { label: t.value("common.button.delete"), action: openDeleteDialog },
     ];
+}
+
+function summarizeThread(thread) {
+    agentsStore.summarizeThread(thread.id);
 }
 
 function archiveThread(thread) {

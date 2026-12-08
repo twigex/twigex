@@ -160,6 +160,10 @@
     "translation": "The agent is still replying. Wait, or stop the reply."
   },
   {
+    "id": "agents.nothing_to_summarize",
+    "translation": "There is nothing to summarize yet. A summary covers the conversation before the last question."
+  },
+  {
     "id": "agents.no_approval_waiting",
     "translation": "This action was already approved or declined."
   },

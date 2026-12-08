@@ -160,6 +160,10 @@
     "translation": "Agent wciąż odpowiada. Poczekaj lub zatrzymaj odpowiedź."
   },
   {
+    "id": "agents.nothing_to_summarize",
+    "translation": "Nie ma jeszcze czego podsumować. Podsumowanie obejmuje rozmowę sprzed ostatniego pytania."
+  },
+  {
     "id": "agents.no_approval_waiting",
     "translation": "To działanie zostało już zatwierdzone lub odrzucone."
   },

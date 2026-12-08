@@ -160,6 +160,10 @@
     "translation": "Aģents vēl atbild. Pagaidiet vai apturiet atbildi."
   },
   {
+    "id": "agents.nothing_to_summarize",
+    "translation": "Vēl nav ko apkopot. Kopsavilkums aptver sarunu pirms pēdējā jautājuma."
+  },
+  {
     "id": "agents.no_approval_waiting",
     "translation": "Šī darbība jau ir apstiprināta vai noraidīta."
   },

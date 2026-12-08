@@ -8,6 +8,7 @@ vi.mock("@/services/agentService", () => ({
     default: {
         getThreadMessages: vi.fn(),
         getThreadMessagesAfter: vi.fn(),
+        summarizeThread: vi.fn(),
         createThread: vi.fn(),
         renameThread: vi.fn(),
         archiveThread: vi.fn(),
@@ -192,6 +193,68 @@ describe("agents store", () => {
         expect(sent).toBe(false);
         expect(store.messages).toHaveLength(0);
         expect(store.currentThread.reply_status).toBe(agentReplyStatus.Ready);
+    });
+
+    it("follows a summary of the open thread from start to end", () => {
+        const store = useAgentsStore();
+
+        showThread(store, writingThread("thread-a"));
+
+        store.handleReplyEvent(agentEvents.SummaryStarted, { thread_id: "thread-a" });
+        expect(store.summarizing).toBe(true);
+
+        store.handleReplyEvent(agentEvents.SummaryEnded, { thread_id: "thread-a" });
+        expect(store.summarizing).toBe(false);
+    });
+
+    it("ignores a summary of another thread", () => {
+        const store = useAgentsStore();
+
+        showThread(store, writingThread("thread-a"));
+
+        store.handleReplyEvent(agentEvents.SummaryStarted, { thread_id: "thread-b" });
+
+        expect(store.summarizing).toBe(false);
+    });
+
+    it("shows a summary asked for here as started at once", async () => {
+        const store = useAgentsStore();
+
+        showThread(store, { id: "thread-a", reply_status: agentReplyStatus.Ready });
+        store.threads = [{ id: "thread-a", reply_status: agentReplyStatus.Ready }];
+        agentService.summarizeThread.mockResolvedValue({});
+
+        await store.summarizeThread("thread-a");
+
+        expect(store.summarizing).toBe(true);
+        expect(store.isReplying).toBe(true);
+    });
+
+    it("knows a thread is summarized from its messages", () => {
+        const store = useAgentsStore();
+
+        store.messages = [{ id: "m1", position: 0, role: "user", text: "Hello" }];
+        expect(store.isSummarized).toBe(false);
+
+        store.messages.push({ id: "m2", position: 1, role: "summary", text: "Summary" });
+        expect(store.isSummarized).toBe(true);
+    });
+
+    it("puts the status back and says why when a summary is refused", async () => {
+        const store = useAgentsStore();
+        const alertStore = useAlertStore();
+
+        store.threads = [{ id: "thread-a", reply_status: agentReplyStatus.Ready }];
+        agentService.summarizeThread.mockRejectedValue({
+            response: { status: 409, data: { error: "There is nothing to summarize yet." } },
+        });
+        const showError = vi.spyOn(alertStore, "showError");
+
+        const summarized = await store.summarizeThread("thread-a");
+
+        expect(summarized).toBe(false);
+        expect(store.threads[0].reply_status).toBe(agentReplyStatus.Ready);
+        expect(showError).toHaveBeenCalledWith("There is nothing to summarize yet.");
     });
 
     it("adds every message saved after the last one shown", async () => {

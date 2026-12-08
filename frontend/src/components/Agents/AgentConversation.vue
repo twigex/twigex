@@ -42,7 +42,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <template v-for="(row, index) in rows" :key="row.id">
                         <DateSeparator v-if="startsADay(index)" :timestamp="row.createdAt" />
 
+                        <AgentSummaryDivider
+                            v-if="row.role === agentRoles.Summary"
+                            :text="row.text"
+                        />
+
                         <AgentMessage
+                            v-else
                             :role="row.role"
                             :text="row.text"
                             :tool-calls="row.toolCalls"
@@ -67,7 +73,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     />
 
                     <AgentMessage
-                        v-if="isReplying"
+                        v-if="isReplying && !summarizing"
                         :text="liveText"
                         :tool-calls="liveRowToolCalls"
                         :agent-name="agentName"
@@ -129,6 +135,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                     :placeholder="t('agents.composer.placeholder', { agent: agentName })"
                     :model="agentModel"
                     :replying="isReplying"
+                    :summarizing="summarizing && isReplying"
+                    :summarized="isSummarized"
                     :disabled="loadingThread || !currentThread || agentGone"
                     autofocus
                     @send="sendMessage"
@@ -171,6 +179,7 @@ import AgentConversationStart from "@/components/Agents/AgentConversationStart.v
 import AgentMessage from "@/components/Agents/AgentMessage.vue";
 import AgentApprovalCard from "@/components/Agents/AgentApprovalCard.vue";
 import AgentComposer from "@/components/Agents/AgentComposer.vue";
+import AgentSummaryDivider from "@/components/Agents/AgentSummaryDivider.vue";
 import DateSeparator from "@/components/Chat/Messages/DateSeparator.vue";
 import { t } from "@/i18n";
 import { agentModelLabel } from "@/utils/agents";
@@ -178,7 +187,7 @@ import { onReconnect } from "@/js/websocket";
 import { useAgentsStore } from "@/store/agents";
 import { useChannelScroll } from "@/composables/chat/useChannelScroll";
 import { isFirstMessageOfDay } from "@/composables/chat/useMessageGrouping";
-import { agentReplyStatus } from "@/constants/agents";
+import { agentReplyStatus, agentRoles } from "@/constants/agents";
 import { conversationRows, liveToolCalls } from "@/utils/agents";
 
 const props = defineProps({
@@ -200,6 +209,8 @@ const {
     liveTools,
     failureReason,
     isReplying,
+    summarizing,
+    isSummarized,
     approvals,
     decidingToolCallIds,
     agentsLoaded,
@@ -224,6 +235,7 @@ const failureReasonKeys = {
     step_limit: "agents.reply.step_limit",
     token_limit: "agents.reply.token_limit",
     answer_cut: "agents.reply.answer_cut",
+    summary_failed: "agents.reply.summary_failed",
     provider_key: "agents.reply.provider_key",
     provider_limit: "agents.reply.provider_limit",
     provider_model: "agents.reply.provider_model",

@@ -289,6 +289,8 @@ export function handleEvent(msg) {
         case agentEvents.ReplyFinished:
         case agentEvents.ReplyFailed:
         case agentEvents.ApprovalNeeded:
+        case agentEvents.SummaryStarted:
+        case agentEvents.SummaryEnded:
             useAgentsStore().handleReplyEvent(msg.event, msg.data);
             break;
         case agentEvents.ThreadDeleted:

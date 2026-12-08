@@ -24,6 +24,7 @@ func (a *API) initAgents() {
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.sendAgentMessage).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/stop", a.stopAgentReply).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/archive", a.archiveAgentThread).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/summarize", a.summarizeAgentThread).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/unarchive", a.unarchiveAgentThread).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/tool-calls/{call_id}/approve", a.approveAgentToolCall).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/tool-calls/{call_id}/decline", a.declineAgentToolCall).Methods("POST")
@@ -250,6 +251,22 @@ func (a *API) renameAgentThread(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, thread)
+}
+
+func (a *API) summarizeAgentThread(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	appErr = a.app.SummarizeAgentThread(r.Context(), *user, mux.Vars(r)["id"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (a *API) archiveAgentThread(w http.ResponseWriter, r *http.Request) {

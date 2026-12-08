@@ -64,6 +64,9 @@ const agentService = {
     deleteThread(threadId) {
         return axios.delete(threadPath(threadId));
     },
+    summarizeThread(threadId) {
+        return axios.post(`${threadPath(threadId)}/summarize`);
+    },
     stopReply(threadId) {
         return axios.post(`${threadPath(threadId)}/stop`);
     },

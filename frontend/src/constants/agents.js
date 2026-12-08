@@ -5,6 +5,7 @@ const agentRoles = {
     User: "user",
     Agent: "agent",
     ToolResult: "tool_result",
+    Summary: "summary",
 };
 
 const agentReplyStatus = {
@@ -25,6 +26,8 @@ const agentEvents = {
     ApprovalNeeded: "agent_approval_needed",
     ThreadDeleted: "agent_thread_deleted",
     ThreadChanged: "agent_thread_changed",
+    SummaryStarted: "agent_summary_started",
+    SummaryEnded: "agent_summary_ended",
 };
 
 const agentToolCallStates = {
