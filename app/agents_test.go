@@ -212,6 +212,19 @@ func (f *fakeAgentStore) GetMessagePage(ctx context.Context, threadID string, _ 
 	return f.GetMessages(ctx, threadID)
 }
 
+func (f *fakeAgentStore) GetMessagesAfter(ctx context.Context, threadID string, afterPosition int) ([]model.AgentMessage, error) {
+	messages, _ := f.GetMessages(ctx, threadID)
+
+	after := []model.AgentMessage{}
+	for _, message := range messages {
+		if message.Position > afterPosition {
+			after = append(after, message)
+		}
+	}
+
+	return after, nil
+}
+
 func (f *fakeAgentStore) waitForStatus(t *testing.T, want string) {
 	t.Helper()
 

@@ -44,8 +44,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                  The open thread always shows it, for screens without hover. -->
             <span
                 :class="[
-                    current ? 'block' : 'hidden group-focus-within:block group-hover:block',
-                    'ml-auto shrink-0',
+                    current ? 'flex' : 'hidden group-focus-within:flex group-hover:flex',
+                    'ml-auto h-6 shrink-0 items-center leading-none',
                 ]"
                 @click.stop
                 @keydown.stop

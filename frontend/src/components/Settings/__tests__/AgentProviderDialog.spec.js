@@ -12,6 +12,7 @@ vi.mock("@/services/settingsService", () => ({
 
 import settingsService from "@/services/settingsService";
 import AgentProviderDialog from "@/components/Settings/AgentProviderDialog.vue";
+import FormDialog from "@/components/FormDialog.vue";
 
 const savedProvider = {
     id: "provider-1",
@@ -28,7 +29,7 @@ async function openDialog(provider) {
         global: {
             stubs: {
                 FormDialog: {
-                    props: ["open", "confirmDisabled"],
+                    props: { open: Boolean, confirmDisabled: Boolean, scrollable: Boolean },
                     emits: ["confirm"],
                     template:
                         "<div v-if='open'><slot /><button class='confirm' :disabled='confirmDisabled' @click=\"$emit('confirm')\">Confirm</button></div>",
@@ -49,6 +50,12 @@ function loadButton(wrapper) {
 describe("AgentProviderDialog", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it("scrolls the form inside the dialog so a long model list keeps the buttons on screen", async () => {
+        const wrapper = await openDialog(null);
+
+        expect(wrapper.findComponent(FormDialog).props("scrollable")).toBe(true);
     });
 
     it("loads the provider's models and adds the ones ticked", async () => {

@@ -43,20 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         :channel="getCurrentChannel(route.params.chatId)"
                     />
                     <div v-for="(item, index) in posts" :key="item.id">
-                        <!-- Date separator -->
-                        <div
-                            v-if="startsADay(index)"
-                            class="flex items-center gap-x-3 px-4 py-3"
-                            aria-hidden="true"
-                        >
-                            <div class="flex-1 border-t border-gray-200" />
-                            <span
-                                class="px-3 py-0.5 rounded-full bg-gray-100 text-xs font-medium text-gray-500 whitespace-nowrap select-none"
-                            >
-                                {{ dateLabel(item.created) }}
-                            </span>
-                            <div class="flex-1 border-t border-gray-200" />
-                        </div>
+                        <DateSeparator v-if="startsADay(index)" :timestamp="item.created" />
 
                         <!-- Unread messages divider -->
                         <div
@@ -259,17 +246,14 @@ import ChatMessage from "@/components/Chat/Messages/ChatMessage.vue";
 import ChatInput from "@/components/Chat/Messages/ChatInput.vue";
 import ChannelStart from "@/components/Chat/Messages/ChannelStart.vue";
 import DirectMessageStart from "@/components/Chat/Messages/DirectMessageStart.vue";
+import DateSeparator from "@/components/Chat/Messages/DateSeparator.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import ForwardDialog from "@/components/Chat/Dialogs/ForwardDialog.vue";
 import ReactionDialog from "@/components/Chat/Dialogs/ReactionDialog.vue";
 import useChatOperations from "@/composables/chat/useChatOperations";
 import { useChannelScroll } from "@/composables/chat/useChannelScroll";
 import { useMessageActions } from "@/composables/chat/useMessageActions";
-import {
-    isFirstMessageOfDay,
-    shouldCollapse,
-    dateSeparatorLabel,
-} from "@/composables/chat/useMessageGrouping";
+import { isFirstMessageOfDay, shouldCollapse } from "@/composables/chat/useMessageGrouping";
 
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from "@headlessui/vue";
 import { ExclamationTriangleIcon, ChevronDownIcon } from "@heroicons/vue/24/outline";
@@ -533,12 +517,6 @@ const startsADay = (index) => isFirstMessageOfDay(posts.value[index], posts.valu
 
 const collapsesIntoPrevious = (index) =>
     shouldCollapse(posts.value[index], posts.value[index - 1], POST_COLLAPSE_TIMEOUT);
-
-const dateLabel = (timestamp) =>
-    dateSeparatorLabel(timestamp, {
-        locale: userStore.getLanguage || undefined,
-        translate: t.value,
-    });
 
 onMounted(() => {
     const chatId = route.params.chatId;

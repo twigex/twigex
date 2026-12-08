@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -428,7 +429,7 @@ func TestAddMessagesNumbersThemInOrder(t *testing.T) {
 	}
 }
 
-func TestGetMessagePageNewestFirstThenOlder(t *testing.T) {
+func TestGetMessagePageGivesWholeTurns(t *testing.T) {
 	db := requireDB(t)
 	resetAgentTables(t)
 
@@ -441,13 +442,19 @@ func TestGetMessagePageNewestFirstThenOlder(t *testing.T) {
 		t.Fatalf("CreateThread: %v", err)
 	}
 
+	roles := []string{
+		model.AgentRoleUser, model.AgentRoleAgent,
+		model.AgentRoleUser, model.AgentRoleAgent, model.AgentRoleToolResult, model.AgentRoleAgent,
+		model.AgentRoleUser, model.AgentRoleAgent,
+	}
+
 	messages := []model.AgentMessage{}
 
-	for index := range 5 {
+	for index, role := range roles {
 		message := model.AgentMessage{
 			ID:        model.NewID(),
 			ThreadID:  thread.ID,
-			Role:      model.AgentRoleUser,
+			Role:      role,
 			Text:      "message",
 			CreatedAt: int64(100 + index),
 		}
@@ -465,18 +472,37 @@ func TestGetMessagePageNewestFirstThenOlder(t *testing.T) {
 		t.Fatalf("GetMessagePage newest: %v", err)
 	}
 
-	if len(newest) != 2 || newest[0].Position != 3 || newest[1].Position != 4 {
-		t.Fatalf("want positions 3 and 4, oldest first, got %+v", newest)
+	if !slices.Equal(messagePositions(newest), []int{2, 3, 4, 5, 6, 7}) {
+		t.Errorf("want the last two turns, got positions %v", messagePositions(newest))
 	}
 
-	older, err := repo.GetMessagePage(ctx, thread.ID, 3, 2)
+	older, err := repo.GetMessagePage(ctx, thread.ID, 2, 2)
 	if err != nil {
 		t.Fatalf("GetMessagePage older: %v", err)
 	}
 
-	if len(older) != 2 || older[0].Position != 1 || older[1].Position != 2 {
-		t.Fatalf("want positions 1 and 2, got %+v", older)
+	if !slices.Equal(messagePositions(older), []int{0, 1}) {
+		t.Errorf("want the one turn before, got positions %v", messagePositions(older))
 	}
+
+	after, err := repo.GetMessagesAfter(ctx, thread.ID, 3)
+	if err != nil {
+		t.Fatalf("GetMessagesAfter: %v", err)
+	}
+
+	if !slices.Equal(messagePositions(after), []int{4, 5, 6, 7}) {
+		t.Errorf("want every message after position 3, got positions %v", messagePositions(after))
+	}
+}
+
+func messagePositions(messages []model.AgentMessage) []int {
+	positions := []int{}
+
+	for _, message := range messages {
+		positions = append(positions, message.Position)
+	}
+
+	return positions
 }
 
 func TestDeleteThreadRemovesOnlyThatThread(t *testing.T) {

@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 vi.mock("@/services/agentService", () => ({
     default: {
         getThreadMessages: vi.fn(),
+        getThreadMessagesAfter: vi.fn(),
         createThread: vi.fn(),
         renameThread: vi.fn(),
         archiveThread: vi.fn(),
@@ -84,7 +85,10 @@ describe("agents store", () => {
         const savedThread = { ...thread, reply_status: agentReplyStatus.Ready };
 
         agentService.getThreadMessages.mockResolvedValue({
-            data: { thread: savedThread, messages: [{ id: "m1", role: "agent", text: "Done" }] },
+            data: {
+                thread: savedThread,
+                messages: [{ id: "m1", position: 0, role: "agent", text: "Done" }],
+            },
         });
 
         store.handleReplyEvent(agentEvents.ReplyFinished, { thread_id: "thread-a" });
@@ -130,7 +134,7 @@ describe("agents store", () => {
         answer({
             data: {
                 thread: { ...thread, reply_status: agentReplyStatus.Ready },
-                messages: [{ id: "m1", role: "agent", text: "Done" }],
+                messages: [{ id: "m1", position: 0, role: "agent", text: "Done" }],
             },
         });
         await vi.waitFor(() => expect(store.messages).toHaveLength(1));
@@ -190,7 +194,7 @@ describe("agents store", () => {
         expect(store.currentThread.reply_status).toBe(agentReplyStatus.Ready);
     });
 
-    it("keeps older pages the reader loaded when the newest page reloads", async () => {
+    it("adds every message saved after the last one shown", async () => {
         const store = useAgentsStore();
 
         showThread(store, { id: "thread-a", reply_status: agentReplyStatus.Ready });
@@ -199,12 +203,19 @@ describe("agents store", () => {
             { id: "m2", position: 1, role: "agent", text: "Old answer" },
             { id: "local-1", role: "user", text: "Just sent" },
         ];
-        agentService.getThreadMessages.mockResolvedValue({
+
+        const replySteps = [];
+
+        for (let position = 3; position < 80; position++) {
+            replySteps.push({ id: `m${position + 1}`, position, role: "agent", text: "" });
+        }
+
+        agentService.getThreadMessagesAfter.mockResolvedValue({
             data: {
                 thread: store.currentThread,
                 messages: [
-                    { id: "m2", position: 1, role: "agent", text: "Old answer" },
                     { id: "m3", position: 2, role: "user", text: "Just sent" },
+                    ...replySteps,
                 ],
                 has_older: true,
             },
@@ -212,9 +223,47 @@ describe("agents store", () => {
 
         await store.reloadCurrentThread();
 
-        const ids = store.messages.map((message) => message.id);
+        const positions = store.messages.map((message) => message.position);
 
-        expect(ids).toEqual(["m1", "m2", "m3"]);
+        expect(agentService.getThreadMessagesAfter).toHaveBeenCalledWith("thread-a", 1);
+        expect(positions).toEqual([...Array(80).keys()]);
+    });
+
+    it("adds each message once when two reloads run at the same time", async () => {
+        const store = useAgentsStore();
+
+        showThread(store, { id: "thread-a", reply_status: agentReplyStatus.Ready });
+        store.messages = [{ id: "m1", position: 0, role: "user", text: "Old" }];
+        agentService.getThreadMessagesAfter.mockResolvedValue({
+            data: {
+                thread: store.currentThread,
+                messages: [{ id: "m2", position: 1, role: "agent", text: "Answer" }],
+                has_older: true,
+            },
+        });
+
+        await Promise.all([store.reloadCurrentThread(), store.reloadCurrentThread()]);
+
+        expect(store.messages.map((message) => message.id)).toEqual(["m1", "m2"]);
+    });
+
+    it("learns that a thread started here has older messages once its reply is saved", async () => {
+        const store = useAgentsStore();
+
+        showThread(store, { id: "thread-a", reply_status: agentReplyStatus.Writing });
+        store.messages = [{ id: "local-1", role: "user", text: "Check every task" }];
+        agentService.getThreadMessages.mockResolvedValue({
+            data: {
+                thread: { id: "thread-a", reply_status: agentReplyStatus.Ready },
+                messages: [{ id: "m9", position: 9, role: "agent", text: "Done" }],
+                has_older: true,
+            },
+        });
+
+        await store.reloadCurrentThread();
+
+        expect(store.messages.map((message) => message.id)).toEqual(["m9"]);
+        expect(store.hasOlderMessages).toBe(true);
     });
 
     it("shows the approvals of the open thread when its reply pauses", async () => {

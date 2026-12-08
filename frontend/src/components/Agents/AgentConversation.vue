@@ -39,15 +39,17 @@ SPDX-License-Identifier: AGPL-3.0-only
                         />
                     </div>
 
-                    <AgentMessage
-                        v-for="row in rows"
-                        :key="row.id"
-                        :role="row.role"
-                        :text="row.text"
-                        :tool-calls="row.toolCalls"
-                        :agent-name="agentName"
-                        :created-at="row.createdAt"
-                    />
+                    <template v-for="(row, index) in rows" :key="row.id">
+                        <DateSeparator v-if="startsADay(index)" :timestamp="row.createdAt" />
+
+                        <AgentMessage
+                            :role="row.role"
+                            :text="row.text"
+                            :tool-calls="row.toolCalls"
+                            :agent-name="agentName"
+                            :created-at="row.createdAt"
+                        />
+                    </template>
 
                     <AgentApprovalCard
                         v-if="shownApproval"
@@ -169,11 +171,13 @@ import AgentConversationStart from "@/components/Agents/AgentConversationStart.v
 import AgentMessage from "@/components/Agents/AgentMessage.vue";
 import AgentApprovalCard from "@/components/Agents/AgentApprovalCard.vue";
 import AgentComposer from "@/components/Agents/AgentComposer.vue";
+import DateSeparator from "@/components/Chat/Messages/DateSeparator.vue";
 import { t } from "@/i18n";
 import { agentModelLabel } from "@/utils/agents";
 import { onReconnect } from "@/js/websocket";
 import { useAgentsStore } from "@/store/agents";
 import { useChannelScroll } from "@/composables/chat/useChannelScroll";
+import { isFirstMessageOfDay } from "@/composables/chat/useMessageGrouping";
 import { agentReplyStatus } from "@/constants/agents";
 import { conversationRows, liveToolCalls } from "@/utils/agents";
 
@@ -289,6 +293,19 @@ const rows = computed(() => {
 
     return conversationRows(messages.value, unanswered);
 });
+
+function startsADay(index) {
+    const row = rows.value[index];
+
+    if (!row.createdAt) {
+        return false;
+    }
+
+    const previousRow = rows.value[index - 1];
+    const previous = previousRow ? { created: previousRow.createdAt } : null;
+
+    return isFirstMessageOfDay({ created: row.createdAt }, previous);
+}
 
 const isDeciding = computed(() => {
     return currentThread.value?.reply_status === agentReplyStatus.NeedsApproval;

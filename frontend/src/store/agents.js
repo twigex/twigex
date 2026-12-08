@@ -7,19 +7,21 @@ import { useAlertStore } from "@/store/alerts";
 import { t } from "@/i18n";
 import { agentEvents, agentReplyStatus, agentRoles } from "@/constants/agents";
 
-// A reload brings only the newest page. Older pages the reader already
-// scrolled up to stay, so the view does not jump.
-function keepOlderMessages(currentMessages, newestPage) {
-    if (!newestPage.length) {
-        return currentMessages;
+// Messages typed here have no position until the server saves them.
+function savedMessages(messages) {
+    return messages.filter((message) => message.position !== undefined);
+}
+
+function lastSavedPosition(messages) {
+    let last = -1;
+
+    for (const message of messages) {
+        if (message.position !== undefined && message.position > last) {
+            last = message.position;
+        }
     }
 
-    const firstNewPosition = newestPage[0].position;
-    const olderMessages = currentMessages.filter((message) => {
-        return message.position !== undefined && message.position < firstNewPosition;
-    });
-
-    return [...olderMessages, ...newestPage];
+    return last;
 }
 
 function showError(key) {
@@ -157,7 +159,19 @@ export const useAgentsStore = defineStore("agents", {
             const threadId = this.currentThread.id;
 
             try {
-                const { data } = await agentService.getThreadMessages(threadId);
+                // Asking for what came after the last message shown gets a
+                // reply whole, however many messages it added.
+                const lastShown = lastSavedPosition(this.messages);
+
+                let response;
+
+                if (lastShown < 0) {
+                    response = await agentService.getThreadMessages(threadId);
+                } else {
+                    response = await agentService.getThreadMessagesAfter(threadId, lastShown);
+                }
+
+                const data = response.data;
 
                 if (!this.isShowing(threadId)) {
                     return false;
@@ -165,8 +179,20 @@ export const useAgentsStore = defineStore("agents", {
 
                 this.currentThread = data.thread;
                 this.failureReason = data.thread.failure_reason || "";
-                this.messages = keepOlderMessages(this.messages, data.messages || []);
+                // Another reload may have added some of them already.
+                const lastNow = lastSavedPosition(this.messages);
+                const newMessages = (data.messages || []).filter(
+                    (message) => message.position > lastNow,
+                );
+
+                this.messages = [...savedMessages(this.messages), ...newMessages];
                 this.approvals = data.approvals || [];
+
+                // A thread started here showed only the question typed, so
+                // whether it has older messages is known only now.
+                if (lastShown < 0) {
+                    this.hasOlderMessages = data.has_older;
+                }
 
                 // A reply is saved only when it ends, so while it is still
                 // being written the text streamed so far exists only here.

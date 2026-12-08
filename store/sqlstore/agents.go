@@ -7,7 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"slices"
+	"errors"
 
 	"github.com/twigex/twigex/model"
 )
@@ -370,18 +370,51 @@ func (r *agentRepository) GetMessages(ctx context.Context, threadID string) ([]m
 	return messages, rows.Err()
 }
 
-func (r *agentRepository) GetMessagePage(ctx context.Context, threadID string, beforePosition int, limit int) ([]model.AgentMessage, error) {
-	query := "SELECT " + agentMessageColumns + " FROM agent_messages WHERE thread_id = ?"
-	args := []any{threadID}
+// GetMessagePage gives the last turns before beforePosition, or the newest
+// when it is 0. A turn is a user message and everything after it up to the
+// next one, so a page shows the same number of questions however many tool
+// calls their answers took.
+func (r *agentRepository) GetMessagePage(ctx context.Context, threadID string, beforePosition int, turns int) ([]model.AgentMessage, error) {
+	firstTurnQuery := "SELECT position FROM agent_messages WHERE thread_id = ? AND role = ?"
+	firstTurnArgs := []any{threadID, model.AgentRoleUser}
+
+	if beforePosition > 0 {
+		firstTurnQuery += " AND position < ?"
+		firstTurnArgs = append(firstTurnArgs, beforePosition)
+	}
+
+	firstTurnQuery += " ORDER BY position DESC LIMIT 1 OFFSET ?"
+	firstTurnArgs = append(firstTurnArgs, turns-1)
+
+	firstPosition := 0
+
+	err := r.Db.QueryRowContext(ctx, firstTurnQuery, firstTurnArgs...).Scan(&firstPosition)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	query := "SELECT " + agentMessageColumns + " FROM agent_messages WHERE thread_id = ? AND position >= ?"
+	args := []any{threadID, firstPosition}
 
 	if beforePosition > 0 {
 		query += " AND position < ?"
 		args = append(args, beforePosition)
 	}
 
-	query += " ORDER BY position DESC LIMIT ?"
-	args = append(args, limit)
+	query += " ORDER BY position"
 
+	return r.queryMessages(ctx, query, args...)
+}
+
+// GetMessagesAfter gives every message after afterPosition, so a reply that
+// ended is shown whole however many messages it added.
+func (r *agentRepository) GetMessagesAfter(ctx context.Context, threadID string, afterPosition int) ([]model.AgentMessage, error) {
+	query := "SELECT " + agentMessageColumns + " FROM agent_messages WHERE thread_id = ? AND position > ? ORDER BY position"
+
+	return r.queryMessages(ctx, query, threadID, afterPosition)
+}
+
+func (r *agentRepository) queryMessages(ctx context.Context, query string, args ...any) ([]model.AgentMessage, error) {
 	rows, err := r.Db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -399,14 +432,7 @@ func (r *agentRepository) GetMessagePage(ctx context.Context, threadID string, b
 		messages = append(messages, *message)
 	}
 
-	err = rows.Err()
-	if err != nil {
-		return nil, err
-	}
-
-	slices.Reverse(messages)
-
-	return messages, nil
+	return messages, rows.Err()
 }
 
 func agentToolOverridesValue(toolOverrides map[string]bool) (any, error) {
