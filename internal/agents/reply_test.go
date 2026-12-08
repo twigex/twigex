@@ -6,6 +6,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -586,5 +587,174 @@ func TestEachStepStartsWithThePreviousRequestUnchanged(t *testing.T) {
 
 	if !reflect.DeepEqual(second.Messages[:len(first.Messages)], first.Messages) {
 		t.Errorf("want the earlier messages resent unchanged, got %+v then %+v", first.Messages, second.Messages)
+	}
+}
+
+type readTool struct {
+	resultSize int
+}
+
+func (t *readTool) Definition() ToolDefinition {
+	return ToolDefinition{
+		Name:        "read_file",
+		Description: "Returns a file's text.",
+		InputSchema: map[string]any{"type": "object"},
+	}
+}
+
+func (t *readTool) Run(ctx context.Context, user model.User, inputJSON string) (string, error) {
+	return strings.Repeat("x", t.resultSize), nil
+}
+
+func readSteps(steps int, calls int) []ProviderReply {
+	replies := []ProviderReply{}
+
+	for step := range steps {
+		toolCalls := []ToolCall{}
+
+		for call := range calls {
+			id := fmt.Sprintf("call-%d-%d", step, call)
+			toolCalls = append(toolCalls, ToolCall{ID: id, ToolName: "read_file", InputJSON: "{}"})
+		}
+
+		replies = append(replies, ProviderReply{ToolCalls: toolCalls, FinishReason: FinishedToolCalls})
+	}
+
+	return append(replies, answer("Done"))
+}
+
+// fullHistory is about `tokens` tokens of earlier turns, each a question
+// and an answer of 1,000 tokens together.
+func fullHistory(tokens int) []Message {
+	history := []Message{}
+	turns := tokens / 1000
+
+	for range turns {
+		history = append(history, Message{Role: RoleUser, Text: strings.Repeat("u", 1000)})
+		history = append(history, Message{Role: RoleAgent, Text: strings.Repeat("a", 3000)})
+	}
+
+	return append(history, Message{Role: RoleUser, Text: "Read every file"})
+}
+
+func largestRequest(requests []ProviderRequest) int64 {
+	largest := int64(0)
+
+	for _, request := range requests {
+		largest = max(largest, estimateRequestTokens(request))
+	}
+
+	return largest
+}
+
+func readingReply(provider Provider, contextTokens int, resultSize int) ReplyRequest {
+	return ReplyRequest{
+		User:          model.User{ID: "user-a"},
+		Provider:      provider,
+		Model:         "test-model",
+		History:       fullHistory(37_000),
+		Tools:         []Tool{&readTool{resultSize: resultSize}},
+		Limits:        Limits{MaxSteps: 25, MaxTokens: 10_000_000, Timeout: time.Minute},
+		ContextTokens: contextTokens,
+	}
+}
+
+// The example of an 80k model reading three 20,000-character files a step:
+// without the check the fourth request is larger than the model can read.
+func TestWriteReplyKeepsEveryRequestWithinTheContext(t *testing.T) {
+	unchecked := &TestProvider{Replies: readSteps(8, 3)}
+
+	_, err := WriteReply(context.Background(), readingReply(unchecked, 0, 20_000), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply unchecked: %v", err)
+	}
+
+	if largestRequest(unchecked.Requests) <= 80_000 {
+		t.Fatalf("the example should overflow 80k without the check, largest %d", largestRequest(unchecked.Requests))
+	}
+
+	provider := &TestProvider{Replies: readSteps(8, 3)}
+
+	result, err := WriteReply(context.Background(), readingReply(provider, 80_000, 20_000), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	for step, request := range provider.Requests {
+		tokens := estimateRequestTokens(request)
+		if tokens > 80_000*requestContextShare {
+			t.Errorf("step %d: request of %d tokens is over %.0f%% of the context", step+1, tokens, requestContextShare*100)
+		}
+	}
+
+	for _, message := range result.NewMessages {
+		if message.Role == RoleToolResult && len(message.Text) != 20_000 {
+			t.Errorf("want every result saved whole, got %d characters", len(message.Text))
+		}
+	}
+}
+
+func TestWriteReplyKeepsTheLastStepsResultsWhole(t *testing.T) {
+	provider := &TestProvider{Replies: readSteps(8, 3)}
+
+	_, err := WriteReply(context.Background(), readingReply(provider, 80_000, 20_000), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	for step, request := range provider.Requests {
+		last := lastAgentMessage(request.Messages)
+
+		for _, message := range request.Messages[last+1:] {
+			if message.Role == RoleToolResult && len(message.Text) != 20_000 {
+				t.Errorf("step %d: a result the model has not read yet was shortened", step+1)
+			}
+		}
+	}
+}
+
+// countingProvider counts twice as many tokens as the estimate, as a
+// provider does for text that takes more tokens than English.
+type countingProvider struct {
+	TestProvider
+}
+
+func (p *countingProvider) StreamReply(ctx context.Context, request ProviderRequest, onText func(text string)) (ProviderReply, error) {
+	reply, err := p.TestProvider.StreamReply(ctx, request, onText)
+	reply.TokenUsage.InputTokens = 2 * estimateRequestTokens(request)
+
+	return reply, err
+}
+
+func TestWriteReplyCorrectsItsEstimateWithTheProvidersCount(t *testing.T) {
+	provider := &countingProvider{TestProvider{Replies: readSteps(10, 1)}}
+	request := readingReply(provider, 100_000, 30_000)
+	request.History = []Message{{Role: RoleUser, Text: "Read every file"}}
+
+	_, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	for step, sent := range provider.Requests {
+		counted := 2 * estimateRequestTokens(sent)
+		if counted > 100_000 {
+			t.Errorf("step %d: the provider counted %d tokens, more than the model can read", step+1, counted)
+		}
+	}
+}
+
+func TestWriteReplyStopsWhenAStepAloneIsTooLong(t *testing.T) {
+	provider := &TestProvider{Replies: readSteps(2, 1)}
+	request := readingReply(provider, 20_000, 100_000)
+	request.History = []Message{{Role: RoleUser, Text: "Read the big file"}}
+
+	_, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if !errors.Is(err, ErrContextFull) {
+		t.Fatalf("want ErrContextFull, got %v", err)
+	}
+
+	if len(provider.Requests) != 1 {
+		t.Errorf("want the request that would not fit left unsent, got %d requests", len(provider.Requests))
 	}
 }

@@ -18,11 +18,21 @@ const oldToolResultMaxCharacters = 1000
 // they would be sent again on every step of every later reply. The call
 // itself stays, so the model can see what it asked and make it again.
 func ShortenOldToolResults(messages []Message) []Message {
+	return shortenToolResultsBefore(messages, lastTurnStart(messages))
+}
+
+// shortenReplyToolResults shortens every long tool result before the last
+// step, the ones the model has already read and taken a step after. The last
+// step's results are kept whole, as the model has not read them yet.
+func shortenReplyToolResults(messages []Message) []Message {
+	return shortenToolResultsBefore(messages, lastAgentMessage(messages))
+}
+
+func shortenToolResultsBefore(messages []Message, end int) []Message {
 	shortened := slices.Clone(messages)
 	toolNames := map[string]string{}
-	newestUserIndex := lastTurnStart(shortened)
 
-	for index := 0; index < newestUserIndex; index++ {
+	for index := 0; index < end; index++ {
 		message := shortened[index]
 
 		for _, toolCall := range message.ToolCalls {
@@ -119,6 +129,16 @@ func newestTurnsThatFit(messages []Message, maxCharacters int) ([]Message, bool)
 	}
 
 	return messages[start:], start > 0
+}
+
+func lastAgentMessage(messages []Message) int {
+	for index := len(messages) - 1; index >= 0; index-- {
+		if messages[index].Role == RoleAgent {
+			return index
+		}
+	}
+
+	return 0
 }
 
 func lastTurnStart(messages []Message) int {
