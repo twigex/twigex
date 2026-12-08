@@ -44,6 +44,11 @@ const agentService = {
 
         return axios.get(`${threadPath(threadId)}/messages`, { params });
     },
+    getThreadMessagesAfter(threadId, afterPosition) {
+        return axios.get(`${threadPath(threadId)}/messages`, {
+            params: { after: afterPosition },
+        });
+    },
     sendMessage(threadId, text) {
         return axios.post(`${threadPath(threadId)}/messages`, { text });
     },

@@ -24,7 +24,7 @@ const (
 	agentMessageMaxLength   = 20000
 	agentThreadTitleLength  = 80
 	agentThreadTitleMax     = 255
-	agentMessagePageSize    = 50
+	agentTurnsPerPage       = 10
 	agentSaveTimeoutSeconds = 30
 	agentCharactersPerToken = 4
 	agentHistoryTokenShare  = 4
@@ -108,6 +108,22 @@ func (a *App) GetAgentThreads(ctx context.Context, user model.User, archived boo
 }
 
 func (a *App) GetAgentThreadMessages(ctx context.Context, user model.User, threadID string, beforePosition int) (*model.AgentThreadMessages, *model.AppError) {
+	loadPage := func(ctx context.Context) ([]model.AgentMessage, error) {
+		return a.Store.Agents.GetMessagePage(ctx, threadID, beforePosition, agentTurnsPerPage)
+	}
+
+	return a.agentThreadMessages(ctx, user, threadID, loadPage)
+}
+
+func (a *App) GetAgentThreadMessagesAfter(ctx context.Context, user model.User, threadID string, afterPosition int) (*model.AgentThreadMessages, *model.AppError) {
+	loadAfter := func(ctx context.Context) ([]model.AgentMessage, error) {
+		return a.Store.Agents.GetMessagesAfter(ctx, threadID, afterPosition)
+	}
+
+	return a.agentThreadMessages(ctx, user, threadID, loadAfter)
+}
+
+func (a *App) agentThreadMessages(ctx context.Context, user model.User, threadID string, loadMessages func(ctx context.Context) ([]model.AgentMessage, error)) (*model.AgentThreadMessages, *model.AppError) {
 	if !a.canUseAgents(user) {
 		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
 	}
@@ -120,7 +136,7 @@ func (a *App) GetAgentThreadMessages(ctx context.Context, user model.User, threa
 		return nil, appErr
 	}
 
-	messages, err := a.Store.Agents.GetMessagePage(ctx, threadID, beforePosition, agentMessagePageSize)
+	messages, err := loadMessages(ctx)
 	if err != nil {
 		tlog.Errorw("Failed to get agent messages", "thread_id", threadID, "error", err)
 		return nil, model.NewAppError("agents.get_failed", http.StatusInternalServerError)

@@ -829,5 +829,6 @@ type AgentStore interface {
 	SetThreadArchivedAt(ctx context.Context, threadID string, archivedAt int64) error
 	AddMessages(ctx context.Context, messages []model.AgentMessage) error
 	GetMessages(ctx context.Context, threadID string) ([]model.AgentMessage, error)
-	GetMessagePage(ctx context.Context, threadID string, beforePosition int, limit int) ([]model.AgentMessage, error)
+	GetMessagePage(ctx context.Context, threadID string, beforePosition int, turns int) ([]model.AgentMessage, error)
+	GetMessagesAfter(ctx context.Context, threadID string, afterPosition int) ([]model.AgentMessage, error)
 }

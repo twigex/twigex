@@ -57,6 +57,7 @@ vi.mock("@/composables/useDateOperations", () => ({
 }));
 
 import AgentConversation from "@/components/Agents/AgentConversation.vue";
+import DateSeparator from "@/components/Chat/Messages/DateSeparator.vue";
 import { useAgentsStore } from "@/store/agents";
 import { useUserStore } from "@/store/user";
 
@@ -94,6 +95,16 @@ describe("AgentConversation", () => {
         expect(text).toContain("Used Search messages");
         expect(text).toContain("Working on the next part");
         expect(text).toContain("Stop");
+    });
+
+    it("marks the day once above the messages written on it", async () => {
+        const wrapper = mount(AgentConversation, {
+            props: { threadId: "thread-1" },
+        });
+
+        await flushPromises();
+
+        expect(wrapper.findAllComponents(DateSeparator)).toHaveLength(1);
     });
 
     it("shows approval requests one at a time", async () => {

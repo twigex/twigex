@@ -14,6 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         :confirm-label="editing ? t('common.button.save') : t('common.button.add')"
         :confirm-disabled="!canSave"
         width="sm:max-w-xl"
+        scrollable
         @confirm="save"
         @close="emit('close')"
     >

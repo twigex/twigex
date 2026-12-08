@@ -170,12 +170,22 @@ func (a *API) getAgentThreadMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	beforePosition, err := strconv.Atoi(r.URL.Query().Get("before"))
-	if err != nil {
-		beforePosition = 0
+	threadID := mux.Vars(r)["id"]
+
+	var threadMessages *model.AgentThreadMessages
+
+	afterPosition, err := strconv.Atoi(r.URL.Query().Get("after"))
+	if err == nil {
+		threadMessages, appErr = a.app.GetAgentThreadMessagesAfter(r.Context(), *user, threadID, afterPosition)
+	} else {
+		beforePosition, err := strconv.Atoi(r.URL.Query().Get("before"))
+		if err != nil {
+			beforePosition = 0
+		}
+
+		threadMessages, appErr = a.app.GetAgentThreadMessages(r.Context(), *user, threadID, beforePosition)
 	}
 
-	threadMessages, appErr := a.app.GetAgentThreadMessages(r.Context(), *user, mux.Vars(r)["id"], beforePosition)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
