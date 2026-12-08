@@ -15,10 +15,15 @@ import (
 )
 
 var (
-	ErrStepLimit  = errors.New("the reply used too many steps")
-	ErrTokenLimit = errors.New("the reply used too many tokens")
-	ErrAnswerCut  = errors.New("the answer was longer than the model may write at once")
+	ErrStepLimit   = errors.New("the reply used too many steps")
+	ErrTokenLimit  = errors.New("the reply used too many tokens")
+	ErrAnswerCut   = errors.New("the answer was longer than the model may write at once")
+	ErrContextFull = errors.New("the conversation is longer than the model can read")
 )
+
+// A request may fill this share of the model's context; the rest is left for
+// the answer.
+const requestContextShare = 0.8
 
 const cutToolCallText = "Your answer was cut off before this call was complete, so it was not run. Make the call again with shorter input."
 
@@ -37,6 +42,10 @@ type ReplyRequest struct {
 	History      []Message
 	Tools        []Tool
 	Limits       Limits
+
+	// ContextTokens is how many tokens the model can read at once. 0 leaves
+	// the requests unchecked.
+	ContextTokens int
 
 	NeedsApproval func(toolName string) bool
 }
@@ -90,6 +99,11 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 	messages := slices.Clone(request.History)
 	result := ReplyResult{}
 
+	// Our estimate of a request's size, corrected after every step by what
+	// the provider counted, since JSON and languages other than English take
+	// more tokens than the estimate assumes.
+	sizeCorrection := 1.0
+
 	onText := func(text string) {
 		onEvent(ReplyEvent{Type: EventText, Text: text})
 	}
@@ -107,12 +121,23 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 			CacheKey:     request.ThreadID,
 		}
 
+		providerRequest, fits := fitRequest(request.ThreadID, providerRequest, request.ContextTokens, sizeCorrection)
+		if !fits {
+			return failReply(result, ErrContextFull, onEvent)
+		}
+
+		// Kept shortened, so later steps resend the same start and the
+		// provider's cache still applies.
+		messages = providerRequest.Messages
+
 		providerReply, err := request.Provider.StreamReply(ctx, providerRequest, onText)
 		if err != nil {
 			return failReply(result, err, onEvent)
 		}
 
 		logReplyStep(request.ThreadID, step+1, providerRequest, providerReply.TokenUsage)
+
+		sizeCorrection = correctedSize(providerRequest, providerReply.TokenUsage, sizeCorrection)
 
 		result.TokenUsage = result.TokenUsage.add(providerReply.TokenUsage)
 
@@ -209,6 +234,49 @@ func logReplyStep(threadID string, step int, request ProviderRequest, usage Toke
 		"cache_write_tokens", usage.CacheWriteTokens,
 		"output_tokens", usage.OutputTokens,
 	)
+}
+
+// fitRequest shortens the tool results the model has already read when the
+// request would fill too much of the model's context, and reports whether it
+// then fits at all.
+func fitRequest(threadID string, request ProviderRequest, contextTokens int, sizeCorrection float64) (ProviderRequest, bool) {
+	if contextTokens <= 0 {
+		return request, true
+	}
+
+	allowedTokens := float64(contextTokens) * requestContextShare
+
+	tokens := float64(estimateRequestTokens(request)) * sizeCorrection
+	if tokens <= allowedTokens {
+		return request, true
+	}
+
+	request.Messages = shortenReplyToolResults(request.Messages)
+
+	shortenedTokens := float64(estimateRequestTokens(request)) * sizeCorrection
+
+	if shortenedTokens < tokens {
+		tlog.Infow("Agent reply shortened tool results",
+			"thread_id", threadID,
+			"context_tokens", contextTokens,
+			"estimated_tokens", int64(tokens),
+			"estimated_tokens_after", int64(shortenedTokens),
+		)
+	}
+
+	return request, shortenedTokens <= float64(contextTokens)
+}
+
+// correctedSize is how far the provider's count of a request was from our
+// estimate. A provider that counts nothing leaves it as it was.
+func correctedSize(request ProviderRequest, usage TokenUsage, previous float64) float64 {
+	estimated := estimateRequestTokens(request)
+
+	if usage.InputTokens <= 0 || estimated <= 0 {
+		return previous
+	}
+
+	return float64(usage.InputTokens) / float64(estimated)
 }
 
 func (r ReplyRequest) needsApproval(toolName string) bool {

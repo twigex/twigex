@@ -374,3 +374,11 @@ func TestReplyFailureNamesTheProviderProblem(t *testing.T) {
 		t.Errorf("want failed/provider_key, got %s/%s", status, reason)
 	}
 }
+
+func TestReplyStoppedForAFullContextSaysTheConversationIsTooLong(t *testing.T) {
+	status, reason := (&App{}).agentReplyFailure(context.Background(), agents.ErrContextFull)
+
+	if status != model.AgentReplyFailed || reason != "provider_too_long" {
+		t.Errorf("want failed/provider_too_long, got %s/%s", status, reason)
+	}
+}

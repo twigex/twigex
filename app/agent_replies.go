@@ -670,6 +670,8 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 		Tools:        tools,
 		Limits:       agentLimitsLeft(limits, job.history),
 
+		ContextTokens: contextTokens,
+
 		NeedsApproval: a.agentToolChangesData,
 	}
 
@@ -771,6 +773,11 @@ func (a *App) agentReplyFailure(ctx context.Context, err error) (string, string)
 
 	if errors.Is(err, agents.ErrAnswerCut) {
 		return model.AgentReplyFailed, "answer_cut"
+	}
+
+	// The same as the provider refusing it, which the reply stopped short of.
+	if errors.Is(err, agents.ErrContextFull) {
+		return model.AgentReplyFailed, string(agents.ProblemTooLong)
 	}
 
 	var providerErr *agents.ProviderError
