@@ -135,4 +135,4 @@ jobs:
           path: build
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/*.tar.gz --repo "$GITHUB_REPOSITORY" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" build/*.tar.gz --repo "$GITHUB_REPOSITORY" --draft --verify-tag
