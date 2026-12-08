@@ -100,12 +100,12 @@ func TestDeleteAgentThreadWhileReplyingIsRefused(t *testing.T) {
 	}
 }
 
-func TestLongHistoryIsTrimmedBeforeItIsSent(t *testing.T) {
+func TestLongHistoryIsSummarizedBeforeItIsSent(t *testing.T) {
 	agentStore := newFakeAgentStore()
 	a := newAgentTestApp(true, agentStore)
 	a.ConfigStore.Config.AgentSettings.MaxTokensPerReply = model.NewInt(400)
 
-	provider := &agents.TestProvider{Replies: []agents.ProviderReply{answerReply("Done")}}
+	provider := &agents.TestProvider{Replies: []agents.ProviderReply{answerReply("An old question was answered."), answerReply("Done")}}
 	a.testAgentProvider = provider
 
 	agent := seedAgent(agentStore, "admin", true)
@@ -123,14 +123,14 @@ func TestLongHistoryIsTrimmedBeforeItIsSent(t *testing.T) {
 
 	agentStore.waitForStatus(t, model.AgentReplyReady)
 
-	sent := provider.Requests[0]
+	sent := provider.Requests[1]
 
-	if len(sent.Messages) != 1 || !strings.HasPrefix(sent.Messages[0].Text, "New question") {
+	if len(sent.Messages) != 1 || !strings.Contains(sent.Messages[0].Text, "New question") {
 		t.Errorf("want only the new question sent, got %+v", sent.Messages)
 	}
 
-	if !strings.Contains(sent.Instructions, agentHistoryTrimmedNote) {
-		t.Errorf("want the model told that older messages were left out, got %q", sent.Instructions)
+	if !strings.Contains(sent.Messages[0].Text, "An old question was answered.") {
+		t.Errorf("want the summary of the older messages sent with the question, got %q", sent.Messages[0].Text)
 	}
 }
 

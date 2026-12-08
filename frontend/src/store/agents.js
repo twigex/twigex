@@ -69,12 +69,16 @@ export const useAgentsStore = defineStore("agents", {
         loadingThread: false,
         liveText: "",
         liveTools: [],
+        summarizing: false,
         failureReason: "",
         approvals: [],
         decidingToolCallIds: [],
     }),
     getters: {
         isReplying: (state) => state.currentThread?.reply_status === agentReplyStatus.Writing,
+        isSummarized: (state) => {
+            return state.messages.some((message) => message.role === agentRoles.Summary);
+        },
         agentById: (state) => (agentId) => state.agents.find((agent) => agent.id === agentId),
     },
     actions: {
@@ -199,6 +203,7 @@ export const useAgentsStore = defineStore("agents", {
                 if (data.thread.reply_status !== agentReplyStatus.Writing) {
                     this.liveText = "";
                     this.liveTools = [];
+                    this.summarizing = false;
                 }
 
                 this.updateThreadInList(data.thread);
@@ -344,6 +349,36 @@ export const useAgentsStore = defineStore("agents", {
 
                 this.setReplyStatus(threadId, previousStatus);
                 showError("agents.errors.send");
+
+                return false;
+            }
+        },
+        // Summarizing runs like a reply: the thread shows as writing until
+        // the summary is saved, and the same events end it.
+        async summarizeThread(threadId) {
+            const thread = this.threads.find((item) => item.id === threadId);
+            const previousStatus = thread?.reply_status ?? agentReplyStatus.Ready;
+
+            const showing = this.isShowing(threadId);
+
+            if (showing) {
+                this.resetLiveReply();
+                this.summarizing = true;
+            }
+
+            this.setReplyStatus(threadId, agentReplyStatus.Writing);
+
+            try {
+                await agentService.summarizeThread(threadId);
+
+                return true;
+            } catch (error) {
+                if (showing) {
+                    this.summarizing = false;
+                }
+
+                this.setReplyStatus(threadId, previousStatus);
+                showSaveError(error, "agents.errors.summarize");
 
                 return false;
             }
@@ -578,6 +613,18 @@ export const useAgentsStore = defineStore("agents", {
         handleReplyEvent(eventName, data) {
             const isCurrentThread = this.isShowing(data.thread_id);
 
+            if (isCurrentThread && eventName === agentEvents.SummaryStarted) {
+                this.summarizing = true;
+
+                return;
+            }
+
+            if (isCurrentThread && eventName === agentEvents.SummaryEnded) {
+                this.summarizing = false;
+
+                return;
+            }
+
             if (eventName === agentEvents.ReplyFinished) {
                 this.endLiveReply(data.thread_id, agentReplyStatus.Ready);
 
@@ -663,6 +710,7 @@ export const useAgentsStore = defineStore("agents", {
         resetLiveReply() {
             this.liveText = "";
             this.liveTools = [];
+            this.summarizing = false;
             this.failureReason = "";
         },
         localUserMessage(text) {

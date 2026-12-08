@@ -5,8 +5,17 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
     <div
-        class="rounded-xl border border-gray-200 bg-white transition-colors focus-within:border-indigo-400 focus-within:ring-1 focus-within:ring-indigo-400"
+        class="relative overflow-hidden rounded-xl border border-gray-200 bg-white transition-colors focus-within:border-indigo-400 focus-within:ring-1 focus-within:ring-indigo-400"
     >
+        <div
+            v-if="summarizing"
+            class="absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-indigo-100"
+            role="progressbar"
+            :aria-label="t('agents.composer.summarizing')"
+        >
+            <div class="summary-progress h-full w-1/3 bg-indigo-500" />
+        </div>
+
         <label :for="inputId" class="sr-only">{{ placeholder }}</label>
         <textarea
             :id="inputId"
@@ -19,15 +28,33 @@ SPDX-License-Identifier: AGPL-3.0-only
             @keydown.enter.exact.prevent="send"
         />
         <div class="flex items-center justify-end gap-x-1.5 px-2 pb-2">
-            <span
-                v-if="model"
-                class="mr-auto inline-flex min-w-0 items-center gap-x-1 px-1 text-xs text-gray-400"
-                :title="t('agents.composer.model', { model })"
-            >
-                <CpuChipIcon class="size-3.5 shrink-0" aria-hidden="true" />
-                <span class="sr-only">{{ t("agents.composer.model", { model }) }}</span>
-                <span class="truncate" aria-hidden="true">{{ model }}</span>
-            </span>
+            <div class="mr-auto flex min-w-0 items-center gap-x-3">
+                <span
+                    v-if="model"
+                    class="inline-flex min-w-0 items-center gap-x-1 px-1 text-xs text-gray-400"
+                    :title="t('agents.composer.model', { model })"
+                >
+                    <CpuChipIcon class="size-3.5 shrink-0" aria-hidden="true" />
+                    <span class="sr-only">{{ t("agents.composer.model", { model }) }}</span>
+                    <span class="truncate" aria-hidden="true">{{ model }}</span>
+                </span>
+                <span
+                    v-if="summarizing"
+                    class="inline-flex shrink-0 items-center gap-x-1 text-xs font-medium text-indigo-600"
+                    role="status"
+                >
+                    <ArrowPathIcon class="size-3.5 animate-spin" aria-hidden="true" />
+                    {{ t("agents.composer.summarizing") }}
+                </span>
+                <span
+                    v-else-if="summarized"
+                    class="inline-flex shrink-0 items-center gap-x-1 text-xs font-medium text-indigo-600"
+                    :title="t('agents.composer.summarized_help')"
+                >
+                    <ArrowsPointingInIcon class="size-3.5" aria-hidden="true" />
+                    {{ t("agents.composer.summarized") }}
+                </span>
+            </div>
             <BaseButton
                 v-if="replying"
                 variant="secondary"
@@ -60,7 +87,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { computed, onMounted, ref } from "vue";
 import { PaperAirplaneIcon, StopIcon } from "@heroicons/vue/24/solid";
-import { CpuChipIcon } from "@heroicons/vue/24/outline";
+import { ArrowPathIcon, ArrowsPointingInIcon, CpuChipIcon } from "@heroicons/vue/24/outline";
 import BaseButton from "@/components/BaseButton.vue";
 import { t } from "@/i18n";
 
@@ -78,6 +105,14 @@ const props = defineProps({
         default: "",
     },
     replying: {
+        type: Boolean,
+        default: false,
+    },
+    summarizing: {
+        type: Boolean,
+        default: false,
+    },
+    summarized: {
         type: Boolean,
         default: false,
     },
@@ -132,3 +167,27 @@ onMounted(() => {
     }
 });
 </script>
+
+<style scoped>
+/* The model says nothing about how far a summary is, so the bar only moves. */
+.summary-progress {
+    animation: summary-progress 1.4s ease-in-out infinite;
+}
+
+@keyframes summary-progress {
+    from {
+        transform: translateX(-100%);
+    }
+
+    to {
+        transform: translateX(300%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .summary-progress {
+        animation: none;
+        width: 100%;
+    }
+}
+</style>

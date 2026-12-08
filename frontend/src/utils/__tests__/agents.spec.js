@@ -84,6 +84,40 @@ describe("conversationRows", () => {
         expect(conversationRows(messages)[1].toolCalls[1].state).toBe("not_done");
     });
 
+    it("shows a summary above the question of the turn it was made in", () => {
+        const messages = [
+            { id: "m1", role: "user", text: "Old question" },
+            { id: "m2", role: "agent", text: "Old answer" },
+            { id: "m3", role: "user", text: "New question" },
+            { id: "m4", role: "summary", text: "They asked an old question." },
+            { id: "m5", role: "agent", text: "New answer" },
+        ];
+
+        const rows = conversationRows(messages);
+
+        expect(rows.map((row) => row.id)).toEqual(["m1", "m2", "m4", "m3", "m5"]);
+        expect(rows[2].text).toBe("They asked an old question.");
+    });
+
+    it("keeps the answer after a summary as its own row", () => {
+        const messages = [
+            { id: "m1", role: "user", text: "Question" },
+            {
+                id: "m2",
+                role: "agent",
+                text: "",
+                tool_calls: [{ id: "c1", tool_name: "list_tasks" }],
+            },
+            { id: "m3", role: "summary", text: "Summary" },
+            { id: "m4", role: "agent", text: "Answer" },
+        ];
+
+        const rows = conversationRows(messages);
+
+        expect(rows.map((row) => row.role)).toEqual(["summary", "user", "agent"]);
+        expect(rows[2].text).toBe("Answer");
+    });
+
     it("keeps separate user messages as separate rows", () => {
         const messages = [
             { id: "m1", role: "user", text: "Hello" },

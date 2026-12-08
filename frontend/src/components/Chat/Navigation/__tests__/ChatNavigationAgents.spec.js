@@ -19,6 +19,7 @@ vi.mock("@/js/websocket", () => ({
 const renameThread = vi.fn();
 const deleteThread = vi.fn();
 const archiveThread = vi.fn();
+const summarizeThread = vi.fn();
 const unarchiveThread = vi.fn();
 const getArchivedThreads = vi.fn();
 
@@ -28,6 +29,7 @@ vi.mock("@/services/agentService", () => ({
         renameThread: (...args) => renameThread(...args),
         deleteThread: (...args) => deleteThread(...args),
         archiveThread: (...args) => archiveThread(...args),
+        summarizeThread: (...args) => summarizeThread(...args),
         unarchiveThread: (...args) => unarchiveThread(...args),
         getArchivedThreads: (...args) => getArchivedThreads(...args),
     },
@@ -82,6 +84,7 @@ describe("ChatNavigationAgents", () => {
         renameThread.mockReset();
         deleteThread.mockReset();
         archiveThread.mockReset();
+        summarizeThread.mockReset();
         unarchiveThread.mockReset();
         getArchivedThreads.mockReset();
     });
@@ -143,8 +146,37 @@ describe("ChatNavigationAgents", () => {
         await flushPromises();
 
         expect(buttonWithText("Rename")).toBeDefined();
+        expect(buttonWithText("Summarize conversation")).toBeUndefined();
         expect(buttonWithText("Archive")).toBeUndefined();
         expect(buttonWithText("Delete")).toBeUndefined();
+    });
+
+    it("summarizes a conversation from its menu and shows it as being written", async () => {
+        const shown = await showThreads([
+            { id: "thread-a", title: "Hello", reply_status: "ready", archived_at: 0 },
+        ]);
+
+        wrapper = shown.wrapper;
+        summarizeThread.mockResolvedValue({});
+
+        await chooseFromMenu(wrapper, "Summarize conversation");
+
+        expect(summarizeThread).toHaveBeenCalledWith("thread-a");
+        expect(shown.store.threads[0].reply_status).toBe("writing");
+    });
+
+    it("does not offer to summarize while an action waits for a decision", async () => {
+        const shown = await showThreads([
+            { id: "thread-a", title: "Hello", reply_status: "needs_approval" },
+        ]);
+
+        wrapper = shown.wrapper;
+
+        await wrapper.find("button[aria-haspopup]").trigger("click");
+        await flushPromises();
+
+        expect(buttonWithText("Summarize conversation")).toBeUndefined();
+        expect(buttonWithText("Archive")).toBeDefined();
     });
 
     it("archives a conversation from its menu", async () => {

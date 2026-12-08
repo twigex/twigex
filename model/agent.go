@@ -7,6 +7,7 @@ const (
 	AgentRoleUser       = "user"
 	AgentRoleAgent      = "agent"
 	AgentRoleToolResult = "tool_result"
+	AgentRoleSummary    = "summary"
 )
 
 const (
@@ -18,6 +19,8 @@ const (
 	AgentEventApprovalNeeded = "agent_approval_needed"
 	AgentEventThreadDeleted  = "agent_thread_deleted"
 	AgentEventThreadChanged  = "agent_thread_changed"
+	AgentEventSummaryStarted = "agent_summary_started"
+	AgentEventSummaryEnded   = "agent_summary_ended"
 )
 
 const (
