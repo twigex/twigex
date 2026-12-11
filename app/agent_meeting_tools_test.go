@@ -146,3 +146,19 @@ func TestMeetingToolsThatChangeDataWaitForApproval(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduleMeetingRefusesADirectMessage(t *testing.T) {
+	a, _ := newToolTestApp(viewChannels)
+
+	channels := a.Store.Channels.(*fakeToolChannelStore)
+	channels.channels["dm"] = model.Channel{
+		ID:             "dm",
+		Type:           model.ChannelTypeDirect,
+		ChannelMembers: []model.ChannelMember{{UserID: "user-a"}, {UserID: "user-b"}},
+	}
+
+	_, err := a.scheduleMeetingTool().Run(context.Background(), chatReader(), `{"channel_id":"dm","title":"Sync","start":"2099-01-01 10:00"}`)
+	if err == nil || !strings.Contains(err.Error(), "direct message") {
+		t.Fatalf("want a direct message refused, got %v", err)
+	}
+}

@@ -215,7 +215,7 @@ func (a *App) scheduleMeetingTool() agentFuncTool {
 
 	return newAgentTool(
 		"schedule_meeting",
-		"Schedules a video meeting in a channel the user is a member of. Everyone invited gets an invitation. Without person_ids the meeting is open to the whole channel.",
+		"Schedules a video meeting in a channel the user is a member of. Everyone invited gets an invitation. Without person_ids the meeting is open to the whole channel. Not in a direct message, where people start a call instead: for a meeting with one person, use a channel you are both in and invite only them.",
 		objectSchema(map[string]any{
 			"channel_id":       textField("The channel id from list_my_channels."),
 			"title":            textField("The meeting title."),
@@ -246,6 +246,11 @@ func (a *App) scheduleMeetingTool() agentFuncTool {
 				return "", err
 			}
 
+			err = a.refuseDirectMessageMeeting(channelID)
+			if err != nil {
+				return "", err
+			}
+
 			location := agentUserLocation(user)
 
 			start, err := readAgentMeetingStart(values.Start, location, time.Now())
@@ -271,6 +276,21 @@ func (a *App) scheduleMeetingTool() agentFuncTool {
 			})
 		},
 	)
+}
+
+// Direct messages offer only a call, and the meetings list leaves their
+// meetings out, so a meeting made there could not be found, moved or cancelled.
+func (a *App) refuseDirectMessageMeeting(channelID string) error {
+	channel, err := a.Store.Channels.Get(channelID)
+	if err != nil || channel == nil {
+		return nil
+	}
+
+	if channel.Type == model.ChannelTypeDirect {
+		return errors.New("meetings cannot be scheduled in a direct message; use a channel both people are in and invite only them, or ask the user")
+	}
+
+	return nil
 }
 
 func (a *App) updateMeetingTool() agentFuncTool {
