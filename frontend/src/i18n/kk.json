@@ -2586,6 +2586,7 @@
     "agents.tools.create_task": "Тапсырмалар мен ішкі тапсырмалар жасау",
     "agents.tools.comment_on_task": "Тапсырмаларға пікір жазу",
     "agents.tools.update_task": "Тапсырмаларды өзгерту",
+    "agents.tools.add_project_members": "Жобаға адам қосу",
     "agents.tools.list_my_meetings": "Менің кездесулерім",
     "agents.tools.schedule_meeting": "Кездесулерді жоспарлау",
     "agents.tools.update_meeting": "Кездесулерді өзгерту",

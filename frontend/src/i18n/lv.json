@@ -2586,6 +2586,7 @@
     "agents.tools.create_task": "Veidot uzdevumus un apakšuzdevumus",
     "agents.tools.comment_on_task": "Komentēt uzdevumus",
     "agents.tools.update_task": "Mainīt uzdevumus",
+    "agents.tools.add_project_members": "Pievienot cilvēkus projektiem",
     "agents.tools.list_my_meetings": "Manas sapulces",
     "agents.tools.schedule_meeting": "Ieplānot sapulces",
     "agents.tools.update_meeting": "Mainīt sapulces",
