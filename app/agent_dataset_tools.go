@@ -35,6 +35,7 @@ type agentDatabaseTable struct {
 
 type agentDatabaseConnection struct {
 	ID       string               `json:"connection_id"`
+	Name     string               `json:"name,omitempty"`
 	Database string               `json:"database"`
 	Type     string               `json:"type"`
 	Tables   []agentDatabaseTable `json:"tables"`
@@ -74,6 +75,11 @@ func (a *App) listDatabaseTablesTool() agentFuncTool {
 			}
 
 			connections := agentDatabaseConnections(databases, values.Table)
+			names := a.agentConnectionNames(workspaceID)
+
+			for position := range connections {
+				connections[position].Name = names[connections[position].ID]
+			}
 
 			return toolOutput(connections)
 		},

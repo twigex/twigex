@@ -124,7 +124,7 @@ func (a *App) listGraphTypesTool() agentFuncTool {
 func (a *App) listGraphDatasetsTool() agentFuncTool {
 	return newAgentTool(
 		"list_graph_datasets",
-		"Lists the datasets an entity type can be made from, with the ids of their fields. Use query_dataset first to check that a key field is unique enough, for example by comparing a count with a count of distinct values.",
+		"Lists the datasets an entity type can be made from, with their workspace, the connection each reads and the ids of their fields. Use query_dataset first to check that a key field is unique enough, for example by comparing a count with a count of distinct values.",
 		objectSchema(map[string]any{}),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			choices, appErr := a.GetGraphDatasetChoices(ctx, user)
@@ -132,9 +132,33 @@ func (a *App) listGraphDatasetsTool() agentFuncTool {
 				return "", agentToolError(appErr)
 			}
 
-			return toolOutput(choices)
+			connectionsByWorkspace := map[string]map[string]string{}
+			datasets := []agentGraphDataset{}
+
+			for _, choice := range choices {
+				connections, read := connectionsByWorkspace[choice.WorkspaceID]
+				if !read {
+					connections = a.agentDatasetConnections(user, choice.WorkspaceID)
+					connectionsByWorkspace[choice.WorkspaceID] = connections
+				}
+
+				dataset := agentGraphDataset{
+					GraphDatasetChoice: choice,
+					Connection:         connections[choice.Name],
+				}
+
+				datasets = append(datasets, dataset)
+			}
+
+			return toolOutput(datasets)
 		},
 	)
+}
+
+type agentGraphDataset struct {
+	model.GraphDatasetChoice
+
+	Connection string `json:"connection,omitempty"`
 }
 
 func (a *App) searchGraphEntitiesTool() agentFuncTool {
