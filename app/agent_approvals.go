@@ -590,6 +590,8 @@ func (n *agentApprovalNames) describe(field string, value string) (string, bool)
 		return n.meetingTitle(value)
 	case "connection_id":
 		return n.connectionName(value)
+	case "chart_id":
+		return n.chartName(value)
 	case "dataset_id":
 		return n.graphDatasetName(value)
 	case "key_field_id", "title_field_id", "field_id", "from_field_id":
@@ -921,6 +923,17 @@ func (n *agentApprovalNames) chartNames(chartIDs []string) (string, bool) {
 	}
 
 	return strings.Join(shown, ", "), notFound
+}
+
+func (n *agentApprovalNames) chartName(chartID string) (string, bool) {
+	workspaceID := n.inputText("workspace_id")
+
+	chart, appErr := n.app.GetChartByID(n.user, workspaceID, chartID)
+	if appErr != nil {
+		return chartID, true
+	}
+
+	return chart.Name, false
 }
 
 func describeFilters(filters []any) string {

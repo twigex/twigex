@@ -21,6 +21,7 @@ type fakeChartStore struct {
 	fakeFieldListCollimatoStore
 
 	savedCharts     []model.NewChart
+	updatedCharts   []model.Chart
 	savedDashboards []model.Dashboard
 }
 
