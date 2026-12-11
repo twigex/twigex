@@ -53,6 +53,8 @@ var agentApprovalFieldOrder = []string{
 	"task_id",
 	"parent_folder_id",
 	"workspace_id",
+	"dashboard_id",
+	"chart_ids",
 	"connection_id",
 	"tables",
 	"chart_type",
@@ -578,6 +580,8 @@ func (n *agentApprovalNames) describe(field string, value string) (string, bool)
 		return n.tableName(value)
 	case "workspace_id":
 		return n.collimatoWorkspaceName(value)
+	case "dashboard_id":
+		return n.dashboardTitle(value)
 	case "task_id", "parent_task_id":
 		return n.taskName(value)
 	case "reply_to_message_id":
@@ -598,6 +602,10 @@ func (n *agentApprovalNames) describe(field string, value string) (string, bool)
 }
 
 func (n *agentApprovalNames) describeList(field string, ids []string) (string, bool) {
+	if field == "chart_ids" {
+		return n.chartNames(ids)
+	}
+
 	if field != "person_ids" && field != "person_id" && field != "assignee_id" {
 		return strings.Join(ids, ", "), false
 	}
@@ -870,6 +878,49 @@ func (n *agentApprovalNames) collimatoWorkspaceName(workspaceID string) (string,
 	}
 
 	return workspaceID, true
+}
+
+func (n *agentApprovalNames) dashboardTitle(dashboardID string) (string, bool) {
+	workspaceID := n.inputText("workspace_id")
+
+	dashboard, appErr := n.app.GetDashboardByID(n.user, workspaceID, dashboardID)
+	if appErr != nil {
+		return dashboardID, true
+	}
+
+	return dashboard.Title, false
+}
+
+func (n *agentApprovalNames) chartNames(chartIDs []string) (string, bool) {
+	workspaceID := n.inputText("workspace_id")
+
+	charts, appErr := n.app.GetCharts(n.user, workspaceID)
+	if appErr != nil {
+		return strings.Join(chartIDs, ", "), true
+	}
+
+	shown := []string{}
+	notFound := false
+
+	for _, chartID := range chartIDs {
+		name := chartID
+		found := false
+
+		for _, chart := range charts {
+			if chart.ID == chartID {
+				name = chart.Name
+				found = true
+			}
+		}
+
+		if !found {
+			notFound = true
+		}
+
+		shown = append(shown, name)
+	}
+
+	return strings.Join(shown, ", "), notFound
 }
 
 func describeFilters(filters []any) string {
