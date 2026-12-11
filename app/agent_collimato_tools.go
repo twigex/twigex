@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -45,9 +46,11 @@ func (a *App) agentCollimatoTools() []agentTool {
 	return []agentTool{
 		{tool: a.listCollimatoWorkspacesTool(), onByDefault: true},
 		{tool: a.listDashboardsTool(), onByDefault: true},
+		{tool: a.listChartsTool(), onByDefault: true},
 		{tool: a.listDatasetsTool(), onByDefault: true},
 		{tool: a.queryDatasetTool(), onByDefault: true},
 		{tool: a.createDashboardTool(), onByDefault: false, changesData: true},
+		{tool: a.editDashboardTool(), onByDefault: false, changesData: true},
 		{tool: a.createChartTool(), onByDefault: false, changesData: true},
 		{tool: a.listDatabaseTablesTool(), onByDefault: true},
 		{tool: a.createDatasetsFromTablesTool(), onByDefault: false, changesData: true},
@@ -338,18 +341,20 @@ func (a *App) queryDatasetTool() agentFuncTool {
 
 func (a *App) createDashboardTool() agentFuncTool {
 	type input struct {
-		WorkspaceID string `json:"workspace_id"`
-		Title       string `json:"title"`
-		Description string `json:"description"`
+		WorkspaceID string   `json:"workspace_id"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		ChartIDs    []string `json:"chart_ids"`
 	}
 
 	return newAgentTool(
 		"create_dashboard",
-		"Creates an empty dashboard in a Collimato workspace. Only when the user asks for a dashboard.",
+		"Creates a dashboard in a Collimato workspace, with the charts given. Only when the user asks for a dashboard. Make missing charts with create_chart first; add charts later with edit_dashboard.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
 			"title":        textField("The dashboard title."),
 			"description":  textField("Optional. What the dashboard shows."),
+			"chart_ids":    textListField("Optional. The ids of charts to put on it, from list_charts or create_chart."),
 		}, "workspace_id", "title"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
@@ -369,6 +374,20 @@ func (a *App) createDashboardTool() agentFuncTool {
 				return "", err
 			}
 
+			chartIDs := uniqueValues(values.ChartIDs)
+
+			// Placing charts needs the right to edit dashboards; checked first,
+			// so a user without it is not left with an empty dashboard.
+			canPlaceCharts := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionEditDashboards)
+			if len(chartIDs) > 0 && !canPlaceCharts {
+				return "", errors.New("you may create dashboards here but not put charts on them; create it without charts or ask the user")
+			}
+
+			err = a.requireAgentCharts(user, workspaceID, chartIDs)
+			if err != nil {
+				return "", err
+			}
+
 			newDashboard := model.Dashboard{
 				Title:       title,
 				Description: strings.TrimSpace(values.Description),
@@ -377,6 +396,11 @@ func (a *App) createDashboardTool() agentFuncTool {
 			dashboard, appErr := a.CreateDashboard(user, workspaceID, newDashboard)
 			if appErr != nil {
 				return "", agentToolError(appErr)
+			}
+
+			_, err = a.addAgentDashboardCharts(user, workspaceID, dashboard.ID, chartIDs)
+			if err != nil {
+				return "", fmt.Errorf("the dashboard %s was created, but its charts were not added: %w", dashboard.ID, err)
 			}
 
 			created := map[string]string{
@@ -410,7 +434,7 @@ func (a *App) createChartTool() agentFuncTool {
 
 	return newAgentTool(
 		"create_chart",
-		"Creates a chart in a Collimato workspace from a query on a dataset. Only when the user asks for a chart. It does not add the chart to any dashboard. The query is tried first, so a wrong field fails before anything is saved.",
+		"Creates a chart in a Collimato workspace from a query on a dataset. Only when the user asks for a chart. To put it on a dashboard, use create_dashboard or edit_dashboard with its id. The query is tried first, so a wrong field fails before anything is saved.",
 		objectSchema(schema, "workspace_id", "name", "chart_type", "dataset"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
