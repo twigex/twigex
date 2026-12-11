@@ -768,6 +768,14 @@
     "translation": "Datu modeļa tabulas vairs nav tā savienojumā."
   },
   {
+    "id": "datamodel.field_is_hidden_key",
+    "translation": "Šis lauks jau ir, paslēpts, jo tā ir primārā atslēga; parādiet to, nevis pievienojiet: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.field_not_hidden",
+    "translation": "Datu kopai nav paslēptas primārās atslēgas ar šādu nosaukumu: {{.Detail}}"
+  },
+  {
     "id": "datamodel.column_not_found",
     "translation": "Tabulā nav kolonnas ar šādu nosaukumu, no kuras var izveidot lauku: {{.Detail}}"
   },

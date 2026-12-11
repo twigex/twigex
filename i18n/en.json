@@ -772,6 +772,14 @@
     "translation": "The data model's table is no longer in its connection."
   },
   {
+    "id": "datamodel.field_is_hidden_key",
+    "translation": "This field already exists, hidden because it is the primary key; show it instead of adding it: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.field_not_hidden",
+    "translation": "The dataset has no hidden primary key with this name: {{.Detail}}"
+  },
+  {
     "id": "datamodel.column_not_found",
     "translation": "The table has no column a field can be made from with this name: {{.Detail}}"
   },

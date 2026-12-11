@@ -80,12 +80,13 @@ func (a *App) editDatasetTool() agentFuncTool {
 		AddJoins    []agentJoinInput    `json:"add_joins"`
 		RemoveJoins []string            `json:"remove_joins"`
 		AddFields   []string            `json:"add_fields"`
+		ShowFields  []string            `json:"show_fields"`
 		AddMeasures []agentMeasureInput `json:"add_measures"`
 	}
 
 	return newAgentTool(
 		"edit_dataset",
-		"Changes a dataset in a Collimato workspace: joins it to other datasets on the same connection (also of other projects), takes joins out, adds fields from its table's columns, adds measures, or changes its title or folder. It never removes or renames a field: charts and access rules use them. A column marked → table.id in list_database_tables holds that table's id: join it to that table's dataset on id.",
+		"Changes a dataset in a Collimato workspace: joins it to other datasets on the same connection (also of other projects), takes joins out, adds fields from its table's columns, shows a hidden primary key, adds measures, or changes its title or folder. It never removes or renames a field: charts and access rules use them. A dataset's primary key, usually id, is a field hidden from charts and the knowledge graph; adding it again fails with field_is_hidden_key, so show it with show_fields instead. A column marked → table.id in list_database_tables holds that table's id: join it to that table's dataset on id.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
 			"dataset":      textField("The dataset's name from list_datasets."),
@@ -94,6 +95,7 @@ func (a *App) editDatasetTool() agentFuncTool {
 			"add_joins":    map[string]any{"type": "array", "items": joinSchema(), "description": "Optional. Joins to add; one to a dataset already joined replaces it."},
 			"remove_joins": textListField("Optional. The datasets whose joins to take out."),
 			"add_fields":   textListField("Optional. Columns of the dataset's table to add as fields."),
+			"show_fields":  textListField("Optional. Hidden primary key fields to show, such as id. Do it when a knowledge graph entity type needs it as its key; it then also shows in charts."),
 			"add_measures": map[string]any{"type": "array", "items": measureSchema(), "description": "Optional. Measures to add."},
 		}, "workspace_id", "dataset"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
@@ -117,6 +119,7 @@ func (a *App) editDatasetTool() agentFuncTool {
 				Title:       values.Title,
 				RemoveJoins: uniqueValues(values.RemoveJoins),
 				AddFields:   uniqueValues(values.AddFields),
+				ShowFields:  uniqueValues(values.ShowFields),
 			}
 
 			edit.FolderID, err = a.agentFolderID(ctx, workspaceID, values.Folder)

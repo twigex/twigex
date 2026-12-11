@@ -274,7 +274,7 @@ func (a *App) createGraphEntityTypeTool() agentFuncTool {
 
 	return newAgentTool(
 		"create_graph_entity_type",
-		"Creates a knowledge graph entity type from a dataset: rows with the same key field value are one entity, named by the title field. Only when the user asks about the knowledge graph; it does not change projects or their tables.",
+		"Creates a knowledge graph entity type from a dataset: rows with the same key field value are one entity, named by the title field. Only when the user asks about the knowledge graph; it does not change projects or their tables. The key must be unique per row, such as the table's id: a name or email merges different rows and cannot be linked from other tables' id columns. A dataset's id is often hidden as its primary key and then missing from list_graph_datasets; show it first with edit_dataset show_fields, which the user approves, and say that it then also shows in charts.",
 		objectSchema(properties, "key", "name", "dataset_id", "key_field_id", "title_field_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
