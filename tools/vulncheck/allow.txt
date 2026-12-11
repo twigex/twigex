@@ -20,3 +20,14 @@ GO-2026-4479
 # Revisit when gorilla tags a fixed release, or if the backend ever opens a
 # WebSocket connection to another server.
 GO-2026-6278
+
+# No fixed go-jose v3 release as of December 2026. livekit/protocol v1.56 uses
+# go-jose v4; this repo is on v1.19 with server-sdk-go v1.
+# Not exploitable here: go-jose is reached only when LiveKit's ToJWT builds a
+# video token (mintVideoToken in app/livekit.go), encoding and decoding claims
+# this server builds itself. User text in them, such as a guest's name, is a
+# JSON string and cannot nest, and tokens are signed with HS256, never
+# encrypted, so the CBC-HMAC code never runs. No incoming token is parsed.
+# Remove both when LiveKit is upgraded to a release on go-jose v4.
+GO-2026-6812
+GO-2026-6813

@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/twigex/twigex/model"
@@ -384,6 +385,24 @@ func (a *App) updateGraphEntityTypeTool() agentFuncTool {
 			typeID, err := requireToolText(values.TypeID, "type_id")
 			if err != nil {
 				return "", err
+			}
+
+			changes := []string{
+				values.Name,
+				values.PluralName,
+				values.TitleFieldID,
+				values.Color,
+				values.Icon,
+				values.Description,
+				values.Status,
+			}
+
+			hasChange := slices.ContainsFunc(changes, func(value string) bool {
+				return strings.TrimSpace(value) != ""
+			})
+
+			if !hasChange {
+				return "", errors.New("give at least one field to change")
 			}
 
 			current, err := a.agentGraphEntityType(ctx, user, typeID)

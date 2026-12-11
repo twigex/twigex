@@ -758,3 +758,102 @@ func TestWriteReplyStopsWhenAStepAloneIsTooLong(t *testing.T) {
 		t.Errorf("want the request that would not fit left unsent, got %d requests", len(provider.Requests))
 	}
 }
+
+type failingTool struct {
+	runs int
+}
+
+func (t *failingTool) Definition() ToolDefinition {
+	return ToolDefinition{
+		Name:        "fail",
+		Description: "Always fails.",
+		InputSchema: map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"text": map[string]any{"type": "string"}},
+		},
+	}
+}
+
+func (t *failingTool) Run(ctx context.Context, user model.User, inputJSON string) (string, error) {
+	t.runs++
+
+	return "", errors.New("give at least one field to change")
+}
+
+func failCall(id string, inputJSON string) ProviderReply {
+	return ProviderReply{
+		ToolCalls:    []ToolCall{{ID: id, ToolName: "fail", InputJSON: inputJSON}},
+		FinishReason: FinishedToolCalls,
+	}
+}
+
+func TestWriteReplyStopsRunningACallThatKeepsFailing(t *testing.T) {
+	provider := &TestProvider{Replies: []ProviderReply{
+		failCall("call-1", `{"text":"a"}`),
+		failCall("call-2", `{ "text": "a" }`),
+		failCall("call-3", `{"text":"a"}`),
+		answer("It failed."),
+	}}
+	tool := &failingTool{}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, tool), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("want an answer, got %v", err)
+	}
+
+	if tool.runs != 2 {
+		t.Errorf("want the call run twice, got %d", tool.runs)
+	}
+
+	lastResult := result.NewMessages[len(result.NewMessages)-2]
+	if !strings.Contains(lastResult.Text, "already failed 2 times") {
+		t.Errorf("want the third call refused as a repeat, got %q", lastResult.Text)
+	}
+}
+
+func TestWriteReplyRunsAFailedCallAgainWithOtherInput(t *testing.T) {
+	provider := &TestProvider{Replies: []ProviderReply{
+		failCall("call-1", `{"text":"a"}`),
+		failCall("call-2", `{"text":"a"}`),
+		failCall("call-3", `{"text":"b"}`),
+		answer("It failed."),
+	}}
+	tool := &failingTool{}
+
+	_, err := WriteReply(context.Background(), testRequest(provider, tool), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("want an answer, got %v", err)
+	}
+
+	if tool.runs != 3 {
+		t.Errorf("want a call with other input run, got %d runs", tool.runs)
+	}
+}
+
+func TestWriteReplyRunsAFailedCallAgainAfterANewUserMessage(t *testing.T) {
+	provider := &TestProvider{Replies: []ProviderReply{
+		failCall("call-3", `{"text":"a"}`),
+		answer("It failed again."),
+	}}
+	tool := &failingTool{}
+
+	request := testRequest(provider, tool)
+	request.History = []Message{
+		{Role: RoleUser, Text: "Do it."},
+		{Role: RoleAgent, ToolCalls: []ToolCall{{ID: "call-1", ToolName: "fail", InputJSON: `{"text":"a"}`}}},
+		{Role: RoleToolResult, ToolCallID: "call-1", IsError: true, Text: "failed"},
+		{Role: RoleAgent, ToolCalls: []ToolCall{{ID: "call-2", ToolName: "fail", InputJSON: `{"text":"a"}`}}},
+		{Role: RoleToolResult, ToolCallID: "call-2", IsError: true, Text: "failed"},
+		{Role: RoleAgent, Text: "It failed."},
+		{Role: RoleUser, Text: "I fixed it, try again."},
+	}
+
+	_, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("want an answer, got %v", err)
+	}
+
+	if tool.runs != 1 {
+		t.Errorf("want the call run again after the user's new message, got %d runs", tool.runs)
+	}
+}

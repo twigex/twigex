@@ -187,3 +187,12 @@ func TestGraphToolsAreOfferedOnlyWhileTheGraphIsOn(t *testing.T) {
 		t.Error("want the graph tools still known, so saved agents stay valid")
 	}
 }
+
+func TestUpdateGraphEntityTypeNeedsSomethingToChange(t *testing.T) {
+	a := &App{}
+
+	_, err := a.updateGraphEntityTypeTool().Run(context.Background(), model.User{ID: "user-a"}, `{"type_id":"type-1"}`)
+	if err == nil || err.Error() != "give at least one field to change" {
+		t.Fatalf("want a request for a change, got %v", err)
+	}
+}

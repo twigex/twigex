@@ -5,7 +5,10 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -187,6 +190,14 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 				continue
 			}
 
+			repeat, isRepeat := refuseRepeatedFailure(messages, toolCall)
+			if isRepeat {
+				messages = append(messages, repeat)
+				result.NewMessages = append(result.NewMessages, repeat)
+
+				continue
+			}
+
 			if request.needsApproval(toolCall.ToolName) {
 				result.WaitingToolCalls = append(result.WaitingToolCalls, toolCall)
 				onEvent(ReplyEvent{Type: EventToolWaiting, ToolCall: &toolCall})
@@ -303,6 +314,77 @@ func refuseToolCall(toolsByName map[string]Tool, toolCall ToolCall) (Message, bo
 	}
 
 	return Message{}, false
+}
+
+// A model sometimes sends a call that failed again and again, unchanged,
+// until the step limit ends the reply; one test run sent the same empty
+// update 43 times, each waiting for approval.
+const (
+	maxFailuresOfOneCall = 2
+	repeatedFailureText  = "This exact call already failed %d times, so it was not run again. Do not send it again: tell the user what failed and why, and ask how to go on."
+)
+
+func refuseRepeatedFailure(messages []Message, toolCall ToolCall) (Message, bool) {
+	failures := countFailures(messages, toolCall)
+	if failures < maxFailuresOfOneCall {
+		return Message{}, false
+	}
+
+	return toolError(toolCall, fmt.Sprintf(repeatedFailureText, failures)), true
+}
+
+// countFailures counts the earlier calls to the same tool with the same
+// input, ignoring key order and spacing, whose result was an error. Only
+// calls since the user's last message count: by then the user may have fixed
+// what made them fail, such as adding someone to a project.
+func countFailures(messages []Message, toolCall ToolCall) int {
+	sinceUser := messagesSinceUser(messages)
+	sameCallIDs := map[string]bool{}
+
+	for _, message := range sinceUser {
+		for _, earlier := range message.ToolCalls {
+			isSameTool := earlier.ToolName == toolCall.ToolName
+			isSameInput := sameJSON(earlier.InputJSON, toolCall.InputJSON)
+
+			if isSameTool && isSameInput && earlier.ID != toolCall.ID {
+				sameCallIDs[earlier.ID] = true
+			}
+		}
+	}
+
+	failures := 0
+
+	for _, message := range sinceUser {
+		if message.IsError && sameCallIDs[message.ToolCallID] {
+			failures++
+		}
+	}
+
+	return failures
+}
+
+func messagesSinceUser(messages []Message) []Message {
+	for position := len(messages) - 1; position >= 0; position-- {
+		if messages[position].Role == RoleUser {
+			return messages[position:]
+		}
+	}
+
+	return messages
+}
+
+func sameJSON(first string, second string) bool {
+	var firstValue any
+	var secondValue any
+
+	firstErr := json.Unmarshal([]byte(first), &firstValue)
+	secondErr := json.Unmarshal([]byte(second), &secondValue)
+
+	if firstErr != nil || secondErr != nil {
+		return first == second
+	}
+
+	return reflect.DeepEqual(firstValue, secondValue)
 }
 
 func RunToolCall(ctx context.Context, user model.User, tools []Tool, toolCall ToolCall) Message {
