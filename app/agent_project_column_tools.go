@@ -47,7 +47,7 @@ func (a *App) listColumnsTool() agentFuncTool {
 
 	return newAgentTool(
 		"list_columns",
-		"Lists the columns of a project's table: each one's key, title and type, a select column's options and the table a link column links to. Tasks show custom columns by key; create_task and update_task set them by title or key.",
+		"Lists the columns of a project's table: each one's key, title and type, a select column's options and the table a link column links to. Tasks show custom columns by title; create_task and update_task set them by title or key.",
 		objectSchema(map[string]any{
 			"project_id": textField("The project id from list_my_projects."),
 			"table_id":   textField("The table id from list_my_projects."),
@@ -201,6 +201,49 @@ func (a *App) agentTableHeaders(ctx context.Context, user model.User, projectID,
 	return query.headers, nil
 }
 
+// Without titles the model sees keys such as c40dcdbc19d7… and has to look
+// each one up.
+func (a *App) agentColumnTitles(ctx context.Context, user model.User, projectID, tableID string) map[string]string {
+	titles := map[string]string{}
+
+	headers, appErr := a.agentTableHeaders(ctx, user, projectID, tableID)
+	if appErr != nil {
+		return titles
+	}
+
+	for _, header := range headers {
+		isBuiltIn := model.SystemFieldData(tableID, header.Name) != nil
+		if isBuiltIn {
+			continue
+		}
+
+		titles[header.Name] = agentColumnTitle(header)
+	}
+
+	return titles
+}
+
+// A column whose title is already a field name, or another column's title,
+// keeps its key.
+func agentFieldsByTitle(fields map[string]any, titles map[string]string) map[string]any {
+	named := map[string]any{}
+
+	for key, value := range fields {
+		title, isCustom := titles[key]
+		_, isFieldName := fields[title]
+		_, isUsed := named[title]
+
+		if !isCustom || isFieldName || isUsed {
+			named[key] = value
+			continue
+		}
+
+		named[title] = value
+	}
+
+	return named
+}
+
 func agentColumnTitle(header model.WorkspaceHeaders) string {
 	if header.DisplayName != "" {
 		return header.DisplayName
@@ -325,6 +368,10 @@ func (a *App) setAgentTaskColumn(ctx context.Context, user model.User, projectID
 	}
 
 	_, appErr := a.UpdateWorkspaceTask(ctx, projectID, tableID, taskID, header.Name, text, user, header.ID)
+	if appErr != nil && columnType == "person" {
+		return a.agentAssigneeError(ctx, projectID, text, appErr)
+	}
+
 	if appErr != nil {
 		return agentToolError(appErr)
 	}

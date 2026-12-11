@@ -2586,6 +2586,7 @@
     "agents.tools.create_task": "Create tasks and subtasks",
     "agents.tools.comment_on_task": "Comment on tasks",
     "agents.tools.update_task": "Change tasks",
+    "agents.tools.add_project_members": "Add people to projects",
     "agents.tools.list_my_meetings": "My meetings",
     "agents.tools.schedule_meeting": "Schedule meetings",
     "agents.tools.update_meeting": "Change meetings",
