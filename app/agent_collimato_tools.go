@@ -52,6 +52,8 @@ func (a *App) agentCollimatoTools() []agentTool {
 		{tool: a.createDashboardTool(), onByDefault: false, changesData: true},
 		{tool: a.editDashboardTool(), onByDefault: false, changesData: true},
 		{tool: a.createChartTool(), onByDefault: false, changesData: true},
+		{tool: a.getChartTool(), onByDefault: true},
+		{tool: a.editChartTool(), onByDefault: false, changesData: true},
 		{tool: a.listDatabaseTablesTool(), onByDefault: true},
 		{tool: a.createDatasetsFromTablesTool(), onByDefault: false, changesData: true},
 		{tool: a.editDatasetTool(), onByDefault: false, changesData: true},
@@ -418,9 +420,10 @@ func (a *App) createDashboardTool() agentFuncTool {
 func (a *App) createChartTool() agentFuncTool {
 	type input struct {
 		agentQueryInput
-		Name      string `json:"name"`
-		ChartType string `json:"chart_type"`
-		Dataset   string `json:"dataset"`
+		Name      string            `json:"name"`
+		ChartType string            `json:"chart_type"`
+		Dataset   string            `json:"dataset"`
+		Display   agentChartDisplay `json:"display"`
 	}
 
 	schema := agentQuerySchemaFields()
@@ -431,6 +434,7 @@ func (a *App) createChartTool() agentFuncTool {
 		"description": "big_number shows one total; time_bar needs a time_field, and only line and time_bar take one; pie takes exactly one measure.",
 	}
 	schema["dataset"] = textField("The name of the main dataset from list_datasets.")
+	schema["display"] = agentChartDisplayField()
 
 	return newAgentTool(
 		"create_chart",
@@ -476,6 +480,11 @@ func (a *App) createChartTool() agentFuncTool {
 				return "", err
 			}
 
+			configuration, err := agentChartConfiguration(chartType, nil, values.Display, query.Dimensions)
+			if err != nil {
+				return "", err
+			}
+
 			_, err = a.runAgentQuery(ctx, user, workspaceID, query)
 			if err != nil {
 				return "", err
@@ -487,7 +496,7 @@ func (a *App) createChartTool() agentFuncTool {
 				Name:          name,
 				Query:         query,
 				ChartType:     chartType,
-				Configuration: map[string]interface{}{},
+				Configuration: configuration,
 				Model:         dataset,
 			}
 
