@@ -57,7 +57,16 @@ func (*fakeChartEngine) FieldList(context.Context, string) (*collimato.FieldList
 		},
 	}
 
-	return &collimato.FieldList{Datasets: []collimato.DatasetFields{orders}}, nil
+	salesView := collimato.DatasetFields{
+		Name:   "sales_view",
+		Title:  "Sales view",
+		IsView: true,
+		Fields: []collimato.Field{
+			{Key: "sales_view.status", Kind: collimato.FieldKindDimension, Type: "string"},
+		},
+	}
+
+	return &collimato.FieldList{Datasets: []collimato.DatasetFields{orders, salesView}}, nil
 }
 
 var chartMaker = []string{
@@ -456,5 +465,72 @@ func TestTheAgentFindsTwigexDataTablesByTheirProject(t *testing.T) {
 
 	if len(found.Columns) != 1 || found.Columns[0] != `c1 "Budget" (number)` {
 		t.Errorf("want the column with its title, got %v", found.Columns)
+	}
+}
+
+type fakeDatasetConnectionStore struct {
+	*fakeCollimatoStore
+}
+
+func (f fakeDatasetConnectionStore) GetConnections(_ string) ([]model.Connection, error) {
+	connection := model.Connection{ID: "conn-1", DisplayName: "Woodlspace", Database: "woodlspace"}
+
+	return []model.Connection{connection}, nil
+}
+
+func (f fakeDatasetConnectionStore) GetWorkspaceFiles(_ string, _ string) ([]model.CollimatoWorkspaceFile, error) {
+	routes := `{"name":"routes","sql_table":"routes","connection_id":"conn-1","measures":[{"name":"count","type":"count"}]}`
+	posts := `{"name":"posts","sql_table":"posts","connection_id":"twigex","measures":[{"name":"count","type":"count"}]}`
+
+	files := []model.CollimatoWorkspaceFile{
+		{Name: "routes", FileType: model.CollimatoFileTypeDataset, BuilderModel: &routes},
+		{Name: "posts", FileType: model.CollimatoFileTypeDataset, BuilderModel: &posts},
+	}
+
+	return files, nil
+}
+
+func TestDatasetsNameTheConnectionTheyRead(t *testing.T) {
+	roles := memberWithPermission(model.CollimatoPermissions.PermissionEditDataModels.Id)
+	a := collimatoApp(roles, &fakeGroupStore{})
+	a.Store.Collimato = fakeDatasetConnectionStore{fakeCollimatoStore: roles}
+
+	connections := a.agentDatasetConnections(regularUser(), "ws-1")
+
+	if connections["routes"] != "Woodlspace (woodlspace)" {
+		t.Errorf("want routes on Woodlspace, got %q", connections["routes"])
+	}
+
+	if connections["posts"] != "Twigex data" {
+		t.Errorf("want posts on Twigex data, got %q", connections["posts"])
+	}
+}
+
+func TestDatasetConnectionsAreLeftOutForThoseWhoCannotChangeModels(t *testing.T) {
+	roles := memberWithPermission(model.CollimatoPermissions.PermissionViewDashboards.Id)
+	a := collimatoApp(roles, &fakeGroupStore{})
+	a.Store.Collimato = fakeDatasetConnectionStore{fakeCollimatoStore: roles}
+
+	connections := a.agentDatasetConnections(regularUser(), "ws-1")
+
+	if len(connections) != 0 {
+		t.Errorf("want no connection names, got %v", connections)
+	}
+}
+
+func TestListDatasetsMarksViews(t *testing.T) {
+	a, _, _ := collimatoToolApp(chartMaker)
+
+	output, err := a.listDatasetsTool().Run(context.Background(), analyst(), `{"workspace_id":"ws"}`)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if !strings.Contains(output, `"name":"sales_view","title":"Sales view","view":true`) {
+		t.Errorf("want the view marked, got %s", output)
+	}
+
+	if strings.Contains(output, `"name":"orders","title":"Orders","view"`) {
+		t.Errorf("want a dataset not marked as a view, got %s", output)
 	}
 }

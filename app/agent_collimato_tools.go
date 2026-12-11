@@ -11,12 +11,15 @@ import (
 
 	"github.com/twigex/twigex/collimato"
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
 )
 
 type agentDataset struct {
 	Name       string   `json:"name"`
 	Title      string   `json:"title,omitempty"`
+	View       bool     `json:"view,omitempty"`
 	Folder     string   `json:"folder,omitempty"`
+	Connection string   `json:"connection,omitempty"`
 	Fields     []string `json:"fields"`
 	TimeFields []string `json:"time_fields"`
 	Measures   []string `json:"measures"`
@@ -27,7 +30,9 @@ type agentDataset struct {
 type agentDatasetName struct {
 	Name       string `json:"name"`
 	Title      string `json:"title,omitempty"`
+	View       bool   `json:"view,omitempty"`
 	Folder     string `json:"folder,omitempty"`
+	Connection string `json:"connection,omitempty"`
 	Fields     int    `json:"fields"`
 	TimeFields int    `json:"time_fields"`
 	Measures   int    `json:"measures"`
@@ -136,7 +141,7 @@ func (a *App) listDatasetsTool() agentFuncTool {
 
 	return newAgentTool(
 		"list_datasets",
-		"Lists the datasets in a Collimato workspace with the fields, time fields and measures the user is allowed to see. When they are too many to list at once, it lists their names; then ask for one dataset by name.",
+		"Lists the datasets and views (marked view) in a Collimato workspace with the connection each reads, and the fields, time fields and measures the user is allowed to see. When they are too many to list at once, it lists their names; then ask for one dataset by name.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
 			"dataset":      textField("Optional. Part of a dataset's name, title or folder, to list only those datasets with their fields."),
@@ -165,6 +170,7 @@ func (a *App) listDatasetsTool() agentFuncTool {
 			}
 
 			paths := folderPaths(folders)
+			connections := a.agentDatasetConnections(user, workspaceID)
 
 			search := strings.ToLower(strings.TrimSpace(values.Dataset))
 			datasets := []agentDataset{}
@@ -182,7 +188,9 @@ func (a *App) listDatasetsTool() agentFuncTool {
 				dataset := agentDataset{
 					Name:       datasetFields.Name,
 					Title:      datasetFields.Title,
+					View:       datasetFields.IsView,
 					Folder:     folder,
+					Connection: connections[datasetFields.Name],
 					Fields:     []string{},
 					TimeFields: []string{},
 					Measures:   []string{},
@@ -221,7 +229,9 @@ func (a *App) listDatasetsTool() agentFuncTool {
 				name := agentDatasetName{
 					Name:       dataset.Name,
 					Title:      dataset.Title,
+					View:       dataset.View,
 					Folder:     dataset.Folder,
+					Connection: dataset.Connection,
 					Fields:     len(dataset.Fields),
 					TimeFields: len(dataset.TimeFields),
 					Measures:   len(dataset.Measures),
@@ -489,4 +499,55 @@ func (a *App) requireAgentDataset(ctx context.Context, user model.User, workspac
 	}
 
 	return model.NewAppError("collimato.not_found", http.StatusNotFound)
+}
+
+func (a *App) agentConnectionNames(workspaceID string) map[string]string {
+	names := map[string]string{
+		model.TwigexDataConnectionID: twigexDataConnection.DisplayName,
+	}
+
+	connections, err := a.Store.Collimato.GetConnections(workspaceID)
+	if err != nil {
+		tlog.Warnw("Failed to read connection names for an agent", "workspace_id", workspaceID, "error", err)
+		return names
+	}
+
+	for _, connection := range connections {
+		names[connection.ID] = connection.DisplayName + " (" + connection.Database + ")"
+	}
+
+	return names
+}
+
+// As in approvals, only those who may make or change data models see
+// connection names; for anyone else it is empty.
+func (a *App) agentDatasetConnections(user model.User, workspaceID string) map[string]string {
+	byDataset := map[string]string{}
+
+	canCreate := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionCreateDataModels)
+	canEdit := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionEditDataModels)
+
+	if !canCreate && !canEdit {
+		return byDataset
+	}
+
+	files, err := a.Store.Collimato.GetWorkspaceFiles(workspaceID, model.CollimatoFileTypeDataset)
+	if err != nil {
+		tlog.Warnw("Failed to read datasets' connections for an agent", "workspace_id", workspaceID, "error", err)
+		return byDataset
+	}
+
+	models, _ := collimato.EngineModels(files)
+	names := a.agentConnectionNames(workspaceID)
+
+	for _, dataset := range models.Datasets {
+		name, known := names[dataset.ConnectionID]
+		if !known {
+			name = dataset.ConnectionID
+		}
+
+		byDataset[dataset.Name] = name
+	}
+
+	return byDataset
 }
