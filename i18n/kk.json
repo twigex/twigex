@@ -768,6 +768,14 @@
     "translation": "Деректер моделінің кестесі қосылымында енді жоқ."
   },
   {
+    "id": "datamodel.field_is_hidden_key",
+    "translation": "Бұл өріс бар, ол бастапқы кілт болғандықтан жасырылған; оны қоспай, көрсетіңіз: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.field_not_hidden",
+    "translation": "Деректер жиынында осындай атаулы жасырын бастапқы кілт жоқ: {{.Detail}}"
+  },
+  {
     "id": "datamodel.column_not_found",
     "translation": "Кестеде өріс жасауға болатын осындай атаулы баған жоқ: {{.Detail}}"
   },

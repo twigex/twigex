@@ -768,6 +768,14 @@
     "translation": "Tabeli modelu danych nie ma już w jego połączeniu."
   },
   {
+    "id": "datamodel.field_is_hidden_key",
+    "translation": "To pole już istnieje, ukryte, bo jest kluczem głównym; pokaż je zamiast dodawać: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.field_not_hidden",
+    "translation": "Zbiór danych nie ma ukrytego klucza głównego o tej nazwie: {{.Detail}}"
+  },
+  {
     "id": "datamodel.column_not_found",
     "translation": "Tabela nie ma kolumny o tej nazwie, z której można utworzyć pole: {{.Detail}}"
   },

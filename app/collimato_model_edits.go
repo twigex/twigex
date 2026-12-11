@@ -30,6 +30,10 @@ type DatasetEdit struct {
 
 	AddFields []string
 
+	// Primary keys start hidden, but the knowledge graph needs one as an
+	// entity type's key.
+	ShowFields []string
+
 	AddMeasures []model.DatasetMeasure
 }
 
@@ -78,7 +82,18 @@ func (a *App) EditDataset(ctx context.Context, user model.User, workspaceID, nam
 		}
 	}
 
+	for _, fieldName := range edit.ShowFields {
+		appErr := showHiddenKey(&dataset, fieldName)
+		if appErr != nil {
+			return nil, appErr
+		}
+	}
+
 	for _, columnName := range edit.AddFields {
+		if isHiddenKey(dataset, columnName) {
+			return nil, hiddenKeyError("datamodel.field_is_hidden_key", columnName)
+		}
+
 		dimension, appErr := datasetFieldFromColumn(columns, columnName)
 		if appErr != nil {
 			return nil, appErr
@@ -285,6 +300,37 @@ func hasColumn(columns []model.ColumnDetail, name string) bool {
 	return slices.ContainsFunc(columns, func(column model.ColumnDetail) bool {
 		return column.Name == name
 	})
+}
+
+func isHiddenKey(dataset model.Dataset, name string) bool {
+	for _, dimension := range dataset.Dimensions {
+		if dimension.Name == name {
+			return dimension.PrimaryKey && !dimension.Public
+		}
+	}
+
+	return false
+}
+
+func showHiddenKey(dataset *model.Dataset, name string) *model.AppError {
+	if !isHiddenKey(*dataset, name) {
+		return hiddenKeyError("datamodel.field_not_hidden", name)
+	}
+
+	for position := range dataset.Dimensions {
+		if dataset.Dimensions[position].Name == name {
+			dataset.Dimensions[position].Public = true
+		}
+	}
+
+	return nil
+}
+
+func hiddenKeyError(id string, name string) *model.AppError {
+	appErr := model.NewAppError(id, http.StatusBadRequest)
+	appErr.Values = map[string]any{"Detail": name}
+
+	return appErr
 }
 
 func columnNotFound(name string) *model.AppError {
