@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -57,18 +58,28 @@ func (f *fakeToolChannelStore) GetAllForUser(userID string) ([]model.Channel, er
 
 type fakeToolPostStore struct {
 	store.PostStore
-	posts         map[string][]model.Post
-	searchUserIDs []string
+	posts           map[string][]model.Post
+	searchUserIDs   []string
+	searchAuthorIDs []string
+	searchTotal     int
+	countCalls      int
 }
 
 func (f *fakeToolPostStore) GetAllForChannel(_ context.Context, channelID, _, _ string) (*model.PostResponse, error) {
 	return &model.PostResponse{Posts: f.posts[channelID]}, nil
 }
 
-func (f *fakeToolPostStore) SearchForUser(_ context.Context, userID string, _ string, _ int) ([]model.Post, error) {
+func (f *fakeToolPostStore) SearchForUser(_ context.Context, userID string, _ string, authorID string, _ int) ([]model.Post, error) {
 	f.searchUserIDs = append(f.searchUserIDs, userID)
+	f.searchAuthorIDs = append(f.searchAuthorIDs, authorID)
 
 	return f.posts["team"], nil
+}
+
+func (f *fakeToolPostStore) CountSearchForUser(_ context.Context, _ string, _ string, _ string) (int, error) {
+	f.countCalls++
+
+	return f.searchTotal, nil
 }
 
 type fakeToolUserStore struct {
@@ -251,6 +262,68 @@ func TestSearchMessagesNeedsSomeText(t *testing.T) {
 	_, err := a.searchMessagesTool().Run(context.Background(), chatReader(), `{"text":" a "}`)
 	if err == nil {
 		t.Fatal("want an error for a one-letter search")
+	}
+}
+
+func TestSearchMessagesByTheUsersOwnMessages(t *testing.T) {
+	a, posts := newToolTestApp(viewChannels)
+
+	_, err := a.searchMessagesTool().Run(context.Background(), chatReader(), `{"author_id":"me"}`)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(posts.searchAuthorIDs) != 1 || posts.searchAuthorIDs[0] != "user-a" {
+		t.Errorf("want me read as the user's own id, got %v", posts.searchAuthorIDs)
+	}
+}
+
+func TestSearchMessagesCountsAShortResultWithoutAQuery(t *testing.T) {
+	a, posts := newToolTestApp(viewChannels)
+
+	output, err := a.searchMessagesTool().Run(context.Background(), chatReader(), `{"author_id":"me"}`)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if !strings.Contains(output, `"total":3`) || posts.countCalls != 0 {
+		t.Errorf("want the found messages counted without a count query, got %s and %d queries", output, posts.countCalls)
+	}
+}
+
+func TestSearchMessagesCountsAllMatchesOfAFullPage(t *testing.T) {
+	a, posts := newToolTestApp(viewChannels)
+
+	page := []model.Post{}
+
+	for index := range agentToolSearchLimit {
+		post := model.Post{ID: fmt.Sprint("p", index), UserID: "user-a", ChannelID: "team", Message: "Hello", CreatedAt: int64(1000 + index)}
+		page = append(page, post)
+	}
+
+	posts.posts["team"] = page
+	posts.searchTotal = 312
+
+	output, err := a.searchMessagesTool().Run(context.Background(), chatReader(), `{"author_id":"me"}`)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if !strings.Contains(output, `"total":312`) {
+		t.Errorf("want every match counted, got %s", output)
+	}
+}
+
+func TestSearchMessagesWithoutFiltersCoversEveryMessage(t *testing.T) {
+	a, posts := newToolTestApp(viewChannels)
+
+	output, err := a.searchMessagesTool().Run(context.Background(), chatReader(), `{}`)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if len(posts.searchAuthorIDs) != 1 || posts.searchAuthorIDs[0] != "" || !strings.Contains(output, `"total":3`) {
+		t.Errorf("want every message the user can see counted, got %s", output)
 	}
 }
 

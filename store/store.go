@@ -570,7 +570,8 @@ type PostStore interface {
 	CreateLinkMetadata(metadata model.LinkMetadata) error
 	GetLinkMetadataByHash(hash int64) (*model.LinkMetadata, error)
 	UpdateLinkMetadata(metadata model.LinkMetadata) error
-	SearchForUser(ctx context.Context, userID string, text string, limit int) ([]model.Post, error)
+	SearchForUser(ctx context.Context, userID string, text string, authorID string, limit int) ([]model.Post, error)
+	CountSearchForUser(ctx context.Context, userID string, text string, authorID string) (int, error)
 }
 
 type MigrationStore interface {
