@@ -176,11 +176,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <Listbox
                                     as="div"
                                     v-model="selected"
-                                    :disabled="
-                                        userSettings.user.timezone.useAutomaticTimezone === 'true'
-                                            ? true
-                                            : false
-                                    "
+                                    :disabled="userSettings.user.timezone.useAutomaticTimezone"
                                 >
                                     <ListboxLabel
                                         class="block text-sm font-medium leading-6 text-gray-900"
