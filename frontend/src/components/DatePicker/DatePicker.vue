@@ -189,15 +189,7 @@ import { useUserStore } from "@/store/user";
 import { currentLocale } from "@/i18n/index";
 
 const userStore = useUserStore();
-const tz = computed(() => {
-    let timezone = userStore.user?.timezone?.manualTimezone;
-
-    if (userStore.user?.timezone?.useAutomaticTimezone === "true") {
-        timezone = userStore.user?.timezone?.automaticTimezone || timezone;
-    }
-
-    return timezone || "UTC";
-});
+const tz = computed(() => userStore.getTimezone);
 
 const props = defineProps({
     modelValue: String,

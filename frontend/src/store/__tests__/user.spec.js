@@ -170,3 +170,39 @@ describe("getUserIdByUsername", () => {
         expect(useUserStore().getUserIdByUsername("")).toBeNull();
     });
 });
+
+describe("getTimezone", () => {
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    function storeWith(timezone) {
+        const store = useUserStore();
+
+        store.user = { timezone };
+
+        return store;
+    }
+
+    it("uses the browser's zone when automatic is saved as a boolean", () => {
+        const store = storeWith({ useAutomaticTimezone: true, manualTimezone: "Asia/Almaty" });
+
+        expect(store.getTimezone).toBe(browserZone);
+    });
+
+    it("uses the browser's zone when automatic is saved as text", () => {
+        const store = storeWith({ useAutomaticTimezone: "true", manualTimezone: "Asia/Almaty" });
+
+        expect(store.getTimezone).toBe(browserZone);
+    });
+
+    it("uses the manual zone when automatic is off", () => {
+        const store = storeWith({ useAutomaticTimezone: false, manualTimezone: "Asia/Almaty" });
+
+        expect(store.getTimezone).toBe("Asia/Almaty");
+    });
+
+    it("falls back to the browser's zone when no manual zone is set", () => {
+        const store = storeWith({ useAutomaticTimezone: false, manualTimezone: "" });
+
+        expect(store.getTimezone).toBe(browserZone);
+    });
+});
