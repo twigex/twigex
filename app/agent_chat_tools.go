@@ -381,7 +381,7 @@ func (a *App) findPeopleTool() agentFuncTool {
 		"find_people",
 		"Finds people in the company by name, username or email, with their ids. Use it before messaging, adding or assigning someone.",
 		objectSchema(map[string]any{
-			"text": textField("Part of the person's name, username or email."),
+			"text": textField("The person's name or full name, username or email, or part of one."),
 		}, "text"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}

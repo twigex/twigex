@@ -177,14 +177,24 @@ func (m *userRepository) Count(ctx context.Context, query string, includeDeactiv
 // returns the first `limit` users. Only the fields needed by user pickers are
 // selected, never password/mfa columns. LIKE metacharacters in the query are
 // escaped so user input cannot inject wildcards.
+const userSearchMaxWords = 5
+
 func (m *userRepository) Search(ctx context.Context, query string, limit int) ([]model.User, error) {
 	q := `SELECT id, email, username, name, lastname, COALESCE((SELECT photo_id FROM user_photos WHERE user_id = users.id), '')
 	      FROM users
 	      WHERE deactivated_at = 0`
 	args := []any{}
 
-	if query != "" {
-		like := "%" + escapeLike(query) + "%"
+	// Each word is matched on its own, so a full name such as "Daniel Novak"
+	// finds the person whose first and last name are kept apart. A name needs
+	// only a few words, and each adds four conditions to the query.
+	words := strings.Fields(query)
+	if len(words) > userSearchMaxWords {
+		words = words[:userSearchMaxWords]
+	}
+
+	for _, word := range words {
+		like := "%" + escapeLike(word) + "%"
 		q += ` AND (name LIKE ? OR lastname LIKE ? OR email LIKE ? OR username LIKE ?)`
 		args = append(args, like, like, like, like)
 	}
