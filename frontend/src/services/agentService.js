@@ -2,9 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import axios from "./api";
+import { useUserStore } from "@/store/user";
 
 function threadPath(threadId) {
     return `/agents/threads/${encodeURIComponent(threadId)}`;
+}
+
+// Only the browser knows an automatic time zone, so requests that start a reply
+// or show its approvals send the zone and clock the user sees.
+function userClock() {
+    const userStore = useUserStore();
+
+    return { tz: userStore.getTimezone, clock: userStore.getClockDisplay };
 }
 
 const agentService = {
@@ -33,10 +42,10 @@ const agentService = {
         return axios.get("/agents/threads", { params: { archived: true } });
     },
     createThread(agentId, text) {
-        return axios.post("/agents/threads", { agent_id: agentId, text });
+        return axios.post("/agents/threads", { agent_id: agentId, text }, { params: userClock() });
     },
     getThreadMessages(threadId, beforePosition = 0) {
-        const params = {};
+        const params = userClock();
 
         if (beforePosition > 0) {
             params.before = beforePosition;
@@ -46,11 +55,11 @@ const agentService = {
     },
     getThreadMessagesAfter(threadId, afterPosition) {
         return axios.get(`${threadPath(threadId)}/messages`, {
-            params: { after: afterPosition },
+            params: { ...userClock(), after: afterPosition },
         });
     },
     sendMessage(threadId, text) {
-        return axios.post(`${threadPath(threadId)}/messages`, { text });
+        return axios.post(`${threadPath(threadId)}/messages`, { text }, { params: userClock() });
     },
     archiveThread(threadId) {
         return axios.post(`${threadPath(threadId)}/archive`);
@@ -73,11 +82,15 @@ const agentService = {
     approveToolCall(threadId, toolCallId) {
         return axios.post(
             `${threadPath(threadId)}/tool-calls/${encodeURIComponent(toolCallId)}/approve`,
+            null,
+            { params: userClock() },
         );
     },
     declineToolCall(threadId, toolCallId) {
         return axios.post(
             `${threadPath(threadId)}/tool-calls/${encodeURIComponent(toolCallId)}/decline`,
+            null,
+            { params: userClock() },
         );
     },
 };

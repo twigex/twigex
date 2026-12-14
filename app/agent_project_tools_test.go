@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store"
@@ -253,7 +254,7 @@ func TestTaskCommentsLeaveOutActivity(t *testing.T) {
 		{UserID: "user-a", Content: "Activity: task_created by Anna (App: projects)", CreatedAt: 1700000001, ActivityType: "task_created"},
 	}
 
-	result := a.agentTaskComments(comments)
+	result := a.agentTaskComments(comments, time.UTC)
 
 	if len(result) != 1 || result[0].Text != "Fixed in 1.2" {
 		t.Errorf("want only the written comment, got %v", result)

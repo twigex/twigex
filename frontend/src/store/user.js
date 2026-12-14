@@ -101,7 +101,9 @@ export const useUserStore = defineStore("user", {
         },
 
         getTimezone(state) {
-            if (state.user?.timezone?.useAutomaticTimezone === "true") {
+            const useAutomatic = state.user?.timezone?.useAutomaticTimezone;
+
+            if (useAutomatic === true || useAutomatic === "true") {
                 return Intl.DateTimeFormat().resolvedOptions().timeZone;
             }
 

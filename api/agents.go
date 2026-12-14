@@ -155,7 +155,10 @@ func (a *API) createAgentThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	thread, appErr := a.app.CreateAgentThread(r.Context(), *user, input)
+	query := r.URL.Query()
+	ctx := a.app.WithAgentClock(r.Context(), *user, query.Get("tz"), query.Get("clock"))
+
+	thread, appErr := a.app.CreateAgentThread(ctx, *user, input)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -172,19 +175,21 @@ func (a *API) getAgentThreadMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	threadID := mux.Vars(r)["id"]
+	query := r.URL.Query()
+	ctx := a.app.WithAgentClock(r.Context(), *user, query.Get("tz"), query.Get("clock"))
 
 	var threadMessages *model.AgentThreadMessages
 
 	afterPosition, err := strconv.Atoi(r.URL.Query().Get("after"))
 	if err == nil {
-		threadMessages, appErr = a.app.GetAgentThreadMessagesAfter(r.Context(), *user, threadID, afterPosition)
+		threadMessages, appErr = a.app.GetAgentThreadMessagesAfter(ctx, *user, threadID, afterPosition)
 	} else {
 		beforePosition, err := strconv.Atoi(r.URL.Query().Get("before"))
 		if err != nil {
 			beforePosition = 0
 		}
 
-		threadMessages, appErr = a.app.GetAgentThreadMessages(r.Context(), *user, threadID, beforePosition)
+		threadMessages, appErr = a.app.GetAgentThreadMessages(ctx, *user, threadID, beforePosition)
 	}
 
 	if appErr != nil {
@@ -207,7 +212,10 @@ func (a *API) sendAgentMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	message, appErr := a.app.SendAgentMessage(r.Context(), *user, mux.Vars(r)["id"], input)
+	query := r.URL.Query()
+	ctx := a.app.WithAgentClock(r.Context(), *user, query.Get("tz"), query.Get("clock"))
+
+	message, appErr := a.app.SendAgentMessage(ctx, *user, mux.Vars(r)["id"], input)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -326,7 +334,10 @@ func (a *API) approveAgentToolCall(w http.ResponseWriter, r *http.Request) {
 
 	vars := mux.Vars(r)
 
-	appErr = a.app.ApproveAgentToolCall(r.Context(), *user, vars["id"], vars["call_id"])
+	query := r.URL.Query()
+	ctx := a.app.WithAgentClock(r.Context(), *user, query.Get("tz"), query.Get("clock"))
+
+	appErr = a.app.ApproveAgentToolCall(ctx, *user, vars["id"], vars["call_id"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -344,7 +355,10 @@ func (a *API) declineAgentToolCall(w http.ResponseWriter, r *http.Request) {
 
 	vars := mux.Vars(r)
 
-	appErr = a.app.DeclineAgentToolCall(r.Context(), *user, vars["id"], vars["call_id"])
+	query := r.URL.Query()
+	ctx := a.app.WithAgentClock(r.Context(), *user, query.Get("tz"), query.Get("clock"))
+
+	appErr = a.app.DeclineAgentToolCall(ctx, *user, vars["id"], vars["call_id"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

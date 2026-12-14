@@ -151,20 +151,22 @@ func shortenForAgent(text string) string {
 	return string(runes[:agentToolTextMaxLength]) + "…"
 }
 
-func agentTimeFromMilliseconds(milliseconds int64) string {
+// Times are written in the user's time zone, since the model repeats them
+// as they are.
+func agentTimeFromMilliseconds(milliseconds int64, location *time.Location) string {
 	if milliseconds == 0 {
 		return ""
 	}
 
-	return time.UnixMilli(milliseconds).UTC().Format(time.RFC3339)
+	return time.UnixMilli(milliseconds).In(location).Format(agentTimeLayout)
 }
 
-func agentTimeFromSeconds(seconds int64) string {
+func agentTimeFromSeconds(seconds int64, location *time.Location) string {
 	if seconds == 0 {
 		return ""
 	}
 
-	return time.Unix(seconds, 0).UTC().Format(time.RFC3339)
+	return time.Unix(seconds, 0).In(location).Format(agentTimeLayout)
 }
 
 func (a *App) agentUserNames(userIDs []string) map[string]string {

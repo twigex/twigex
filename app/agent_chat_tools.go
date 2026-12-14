@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/twigex/twigex/model"
@@ -139,7 +140,7 @@ func directChannelName(channel model.Channel, currentUserID string, names map[st
 	return strings.Join(otherNames, ", ")
 }
 
-func (a *App) agentChatMessages(posts []model.Post, channelNames map[string]string) []agentChatMessage {
+func (a *App) agentChatMessages(posts []model.Post, channelNames map[string]string, location *time.Location) []agentChatMessage {
 	authorIDs := []string{}
 
 	for _, post := range posts {
@@ -157,7 +158,7 @@ func (a *App) agentChatMessages(posts []model.Post, channelNames map[string]stri
 		message := agentChatMessage{
 			ID:      post.ID,
 			Author:  names[post.UserID],
-			Time:    agentTimeFromMilliseconds(post.CreatedAt),
+			Time:    agentTimeFromMilliseconds(post.CreatedAt, location),
 			Text:    shortenForAgent(post.Message),
 			ReplyTo: post.ReplyID,
 		}
@@ -238,7 +239,7 @@ func (a *App) readChannelMessagesTool() agentFuncTool {
 			posts := slices.Clone(response.Posts)
 			slices.Reverse(posts)
 
-			return toolOutput(a.agentChatMessages(posts, nil))
+			return toolOutput(a.agentChatMessages(posts, nil, agentClockOf(ctx, user).location))
 		},
 	)
 }
@@ -294,7 +295,7 @@ func (a *App) searchMessagesTool() agentFuncTool {
 				channelNames[channel.ID] = channel.Name
 			}
 
-			return toolOutput(a.agentChatMessages(posts, channelNames))
+			return toolOutput(a.agentChatMessages(posts, channelNames, agentClockOf(ctx, user).location))
 		},
 	)
 }

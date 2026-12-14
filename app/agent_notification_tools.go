@@ -67,7 +67,7 @@ func (a *App) listMyNotificationsTool() agentFuncTool {
 			}
 
 			names := a.agentUserNames(uniqueValues(senderIDs))
-			location := agentUserLocation(user)
+			location := agentClockOf(ctx, user).location
 			rows := []map[string]any{}
 
 			for _, notification := range shown {
@@ -87,7 +87,7 @@ func agentNotificationRow(notification model.NotificationMessage, names map[stri
 		"type": notification.NotificationType,
 		"app":  notification.App,
 		"read": notification.ReadAt != 0,
-		"when": time.Unix(notification.CreatedAt, 0).In(location).Format(agentMeetingTimeLayout),
+		"when": time.Unix(notification.CreatedAt, 0).In(location).Format(agentTimeLayout),
 	}
 
 	from := names[notification.Sender]
