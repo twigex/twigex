@@ -353,7 +353,7 @@ func checkReadableTasksAgainstSQL(t *testing.T, database *sql.DB, taskTable stri
 		}
 
 		seconds, _ := strconv.ParseInt(want[4], 10, 64)
-		wantCreated := time.Unix(seconds, 0).UTC().Format(time.RFC3339)
+		wantCreated := time.Unix(seconds, 0).UTC().Format(agentTimeLayout)
 
 		shown := []string{textOrEmpty(task["status"]), textOrEmpty(task["assignee"]), textOrEmpty(task["assignee_id"]), textOrEmpty(task["due_date"]), textOrEmpty(task["created_at"])}
 		expected := []string{want[0], want[1], want[2], want[3], wantCreated}

@@ -193,7 +193,9 @@ func (a *App) decideAgentToolCall(ctx context.Context, user model.User, threadID
 		return model.NewAppError("agents.agent_unavailable", http.StatusConflict)
 	}
 
-	replyCtx, cancelReply := context.WithCancel(a.lifetimeContext())
+	clock := agentClockOf(ctx, user)
+	replyContext := withAgentClock(a.lifetimeContext(), clock)
+	replyCtx, cancelReply := context.WithCancel(replyContext)
 
 	started := a.agentReplies.start(threadID, cancelReply)
 	if !started {
@@ -719,7 +721,7 @@ func (n *agentApprovalNames) meetingTitle(meetingID string) (string, bool) {
 		return meetingID, true
 	}
 
-	location := agentUserLocation(n.user)
+	location := agentClockOf(n.ctx, n.user).location
 	start := agentMeetingTime(meeting.ScheduledAt, location)
 
 	if start == "" {

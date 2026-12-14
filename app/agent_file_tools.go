@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/twigex/twigex/model"
@@ -43,13 +44,13 @@ func (a *App) agentFileTools() []agentTool {
 	}
 }
 
-func agentFileFrom(file model.File) agentFile {
+func agentFileFrom(file model.File, location *time.Location) agentFile {
 	return agentFile{
 		ID:       file.ID,
 		Name:     file.DisplayName,
 		IsFolder: file.IsFolder || file.Type == agentDriveFileType,
 		Size:     file.Size,
-		Modified: agentTimeFromMilliseconds(file.Modified),
+		Modified: agentTimeFromMilliseconds(file.Modified, location),
 	}
 }
 
@@ -81,7 +82,7 @@ func (a *App) listMyDrivesTool() agentFuncTool {
 			result := []agentFile{}
 
 			for _, drive := range drives {
-				result = append(result, agentFileFrom(drive))
+				result = append(result, agentFileFrom(drive, agentClockOf(ctx, user).location))
 			}
 
 			return toolOutput(result)
@@ -135,7 +136,7 @@ func (a *App) listFolderTool() agentFuncTool {
 					break
 				}
 
-				result = append(result, agentFileFrom(child))
+				result = append(result, agentFileFrom(child, agentClockOf(ctx, user).location))
 			}
 
 			return toolOutput(result)
@@ -195,8 +196,8 @@ func (a *App) getFileInfoTool() agentFuncTool {
 				"is_folder":   file.IsFolder,
 				"size":        file.Size,
 				"owner":       details.OwnerEmail,
-				"modified":    agentTimeFromMilliseconds(details.Modified),
-				"created":     agentTimeFromMilliseconds(details.Created),
+				"modified":    agentTimeFromMilliseconds(details.Modified, agentClockOf(ctx, user).location),
+				"created":     agentTimeFromMilliseconds(details.Created, agentClockOf(ctx, user).location),
 				"shared_with": sharedWith,
 				"parent_id":   file.Parent,
 			}
@@ -348,7 +349,7 @@ func (a *App) createFolderTool() agentFuncTool {
 				return "", agentToolError(appErr)
 			}
 
-			return toolOutput(agentFileFrom(*folder))
+			return toolOutput(agentFileFrom(*folder, agentClockOf(ctx, user).location))
 		},
 	)
 }

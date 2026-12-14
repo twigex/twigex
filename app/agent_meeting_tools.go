@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	agentMeetingTimeLayout      = "2006-01-02 15:04"
 	agentMeetingListLimit       = 50
 	agentMeetingMaxDuration     = 24 * 60
 	agentMeetingDefaultDuration = 60
@@ -29,59 +28,16 @@ func (a *App) agentMeetingTools() []agentTool {
 	}
 }
 
-func agentUserTimezone(user model.User) string {
-	useAutomatic := false
-
-	switch flag := user.Timezone["useAutomaticTimezone"].(type) {
-	case bool:
-		useAutomatic = flag
-	case string:
-		useAutomatic = flag == "true"
-	}
-
-	key := "manualTimezone"
-	if useAutomatic {
-		key = "automaticTimezone"
-	}
-
-	name, _ := user.Timezone[key].(string)
-
-	return strings.TrimSpace(name)
-}
-
-func agentUserLocation(user model.User) *time.Location {
-	name := agentUserTimezone(user)
-	if name == "" {
-		return time.UTC
-	}
-
-	location, err := time.LoadLocation(name)
-	if err != nil {
-		return time.UTC
-	}
-
-	return location
-}
-
-// The model has no clock of its own, so without this it cannot work out
-// "tomorrow" or "last week".
-func agentCurrentTimeNote(user model.User, now time.Time) string {
-	location := agentUserLocation(user)
-	local := now.In(location)
-
-	return "The current date and time for the user is " + local.Format("Monday 2 January 2006, 15:04") + " (" + location.String() + ")."
-}
-
 func agentMeetingTime(seconds *int64, location *time.Location) string {
 	if seconds == nil {
 		return ""
 	}
 
-	return time.Unix(*seconds, 0).In(location).Format(agentMeetingTimeLayout)
+	return time.Unix(*seconds, 0).In(location).Format(agentTimeLayout)
 }
 
 func readAgentMeetingStart(text string, location *time.Location, now time.Time) (int64, error) {
-	start, err := time.ParseInLocation(agentMeetingTimeLayout, strings.TrimSpace(text), location)
+	start, err := time.ParseInLocation(agentTimeLayout, strings.TrimSpace(text), location)
 	if err != nil {
 		return 0, errors.New("start must be a date and time as YYYY-MM-DD HH:MM in the user's time zone")
 	}
@@ -177,7 +133,7 @@ func (a *App) listMyMeetingsTool() agentFuncTool {
 				open = open[:agentMeetingListLimit]
 			}
 
-			location := agentUserLocation(user)
+			location := agentClockOf(ctx, user).location
 			rows := []map[string]any{}
 
 			for _, meeting := range open {
@@ -251,7 +207,7 @@ func (a *App) scheduleMeetingTool() agentFuncTool {
 				return "", err
 			}
 
-			location := agentUserLocation(user)
+			location := agentClockOf(ctx, user).location
 
 			start, err := readAgentMeetingStart(values.Start, location, time.Now())
 			if err != nil {
@@ -348,7 +304,7 @@ func (a *App) updateMeetingTool() agentFuncTool {
 				return "", errors.New("only a meeting that has not started yet can be changed")
 			}
 
-			location := agentUserLocation(user)
+			location := agentClockOf(ctx, user).location
 
 			title := meeting.Title
 			if changesTitle {

@@ -13,45 +13,6 @@ import (
 	"github.com/twigex/twigex/model"
 )
 
-func userInTimezone(settings map[string]any) model.User {
-	return model.User{ID: "user-a", Role: model.SystemUserRoleId, Timezone: settings}
-}
-
-func TestAgentUserLocationFollowsTheUsersSetting(t *testing.T) {
-	tests := []struct {
-		name     string
-		settings map[string]any
-		want     string
-	}{
-		{"automatic", map[string]any{"useAutomaticTimezone": true, "automaticTimezone": "Europe/Riga", "manualTimezone": "Asia/Almaty"}, "Europe/Riga"},
-		{"automatic as text", map[string]any{"useAutomaticTimezone": "true", "automaticTimezone": "Europe/Riga"}, "Europe/Riga"},
-		{"manual", map[string]any{"useAutomaticTimezone": false, "automaticTimezone": "Europe/Riga", "manualTimezone": "Asia/Almaty"}, "Asia/Almaty"},
-		{"empty", map[string]any{"useAutomaticTimezone": true, "automaticTimezone": ""}, "UTC"},
-		{"unknown zone", map[string]any{"useAutomaticTimezone": false, "manualTimezone": "Mars/Base"}, "UTC"},
-		{"never set", nil, "UTC"},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			got := agentUserLocation(userInTimezone(test.settings)).String()
-			if got != test.want {
-				t.Errorf("want %s, got %s", test.want, got)
-			}
-		})
-	}
-}
-
-func TestTheAgentIsToldTheUsersDateAndTime(t *testing.T) {
-	user := userInTimezone(map[string]any{"useAutomaticTimezone": true, "automaticTimezone": "Europe/Riga"})
-	now := time.Date(2026, time.November, 17, 12, 5, 0, 0, time.UTC)
-
-	note := agentCurrentTimeNote(user, now)
-
-	if !strings.Contains(note, "Tuesday 17 November 2026, 14:05 (Europe/Riga)") {
-		t.Errorf("want the local date and time, got %q", note)
-	}
-}
-
 func TestMeetingStartIsReadInTheUsersTimezone(t *testing.T) {
 	riga, err := time.LoadLocation("Europe/Riga")
 	if err != nil {

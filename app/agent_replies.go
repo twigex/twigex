@@ -570,7 +570,9 @@ func (a *App) startAgentReply(ctx context.Context, user model.User, thread model
 		return nil, model.NewAppError("agents.agent_unavailable", http.StatusConflict)
 	}
 
-	replyCtx, cancelReply := context.WithCancel(a.lifetimeContext())
+	clock := agentClockOf(ctx, user)
+	replyContext := withAgentClock(a.lifetimeContext(), clock)
+	replyCtx, cancelReply := context.WithCancel(replyContext)
 
 	started := a.agentReplies.start(thread.ID, cancelReply)
 	if !started {
@@ -806,7 +808,7 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 		instructions = strings.TrimSpace(instructions + "\n\n" + agentHistoryTrimmedNote)
 	}
 
-	timeNote := agentCurrentTimeNote(job.user, time.Now())
+	timeNote := agentCurrentTimeNote(agentClockOf(ctx, job.user), time.Now())
 
 	request := agents.ReplyRequest{
 		ThreadID:     job.thread.ID,

@@ -408,7 +408,7 @@ func TestTaskFieldsReadAsNamesAndDates(t *testing.T) {
 		"estimate":   float64(3.5),
 	}
 
-	fields := agentTaskFields(row, map[string]string{"user-a": "Anna Kalnina"})
+	fields := agentTaskFields(row, map[string]string{"user-a": "Anna Kalnina"}, time.UTC)
 
 	want := map[string]any{
 		"id":            "t1",
@@ -419,9 +419,9 @@ func TestTaskFieldsReadAsNamesAndDates(t *testing.T) {
 		"created_by":    "user-gone",
 		"created_by_id": "user-gone",
 		"due_date":      "2026-03-09",
-		"reminder":      "2026-03-09T14:30:00Z",
-		"created_at":    "2026-01-01T00:00:00Z",
-		"updated_at":    "2026-01-01T00:00:00Z",
+		"reminder":      "2026-03-09 14:30",
+		"created_at":    "2026-01-01 00:00",
+		"updated_at":    "2026-01-01 00:00",
 		"estimate":      3.5,
 	}
 

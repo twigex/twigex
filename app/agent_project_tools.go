@@ -59,12 +59,12 @@ func (a *App) agentProjectTools() []agentTool {
 	}
 }
 
-func agentTimeFromNumber(value int64) string {
+func agentTimeFromNumber(value int64, location *time.Location) string {
 	if value > agentMillisecondsAfter {
-		return agentTimeFromMilliseconds(value)
+		return agentTimeFromMilliseconds(value, location)
 	}
 
-	return agentTimeFromSeconds(value)
+	return agentTimeFromSeconds(value, location)
 }
 
 // The task fields that hold a person's id, and those that hold a moment as
@@ -79,7 +79,7 @@ var (
 // People are named next to their id, options such as the status by their
 // name, and dates and moments are written as dates, so the model does not
 // have to look them up or work them out.
-func agentTaskFields(row map[string]interface{}, people map[string]string) map[string]any {
+func agentTaskFields(row map[string]interface{}, people map[string]string, location *time.Location) map[string]any {
 	fields := map[string]any{}
 
 	for name, value := range row {
@@ -101,7 +101,7 @@ func agentTaskFields(row map[string]interface{}, people map[string]string) map[s
 		if slices.Contains(agentTaskMomentFields, name) {
 			seconds, err := strconv.ParseInt(fmt.Sprint(value), 10, 64)
 			if err == nil && seconds > 0 {
-				fields[name] = agentTimeFromNumber(seconds)
+				fields[name] = agentTimeFromNumber(seconds, location)
 			}
 
 			continue
@@ -113,7 +113,7 @@ func agentTaskFields(row map[string]interface{}, people map[string]string) map[s
 			continue
 
 		case time.Time:
-			fields[name] = agentTaskTime(typed)
+			fields[name] = agentTaskTime(typed, location)
 			continue
 
 		case string:
@@ -156,7 +156,7 @@ func agentOptionName(field string, option *model.TaskOrderField) string {
 }
 
 // agentTaskTime writes a day, such as a due date, as the day alone.
-func agentTaskTime(moment time.Time) string {
+func agentTaskTime(moment time.Time, location *time.Location) string {
 	utc := moment.UTC()
 
 	isDay := utc.Hour() == 0 && utc.Minute() == 0 && utc.Second() == 0 && utc.Nanosecond() == 0
@@ -164,7 +164,7 @@ func agentTaskTime(moment time.Time) string {
 		return utc.Format(time.DateOnly)
 	}
 
-	return utc.Format(time.RFC3339)
+	return moment.In(location).Format(agentTimeLayout)
 }
 
 // agentTaskPeople names the people the tasks are assigned to or made by.
@@ -300,7 +300,7 @@ func (a *App) listTasksTool() agentFuncTool {
 			tasks := []map[string]any{}
 
 			for _, row := range rows {
-				fields := agentTaskFields(row, people)
+				fields := agentTaskFields(row, people, agentClockOf(ctx, user).location)
 				tasks = append(tasks, agentFieldsByTitle(fields, titles))
 			}
 
@@ -314,7 +314,7 @@ func (a *App) listTasksTool() agentFuncTool {
 			}
 
 			names := a.agentTaskNames(ctx, user, projectID, tableID, people)
-			today := time.Now().In(agentUserLocation(user))
+			today := time.Now().In(agentClockOf(ctx, user).location)
 			rowsCut := len(table.DataBase) > len(rows)
 			tasksLeft := table.RootTotal > topLevelTaskCount(table.DataBase)
 			maybeMore := rowsCut || tasksLeft
@@ -426,7 +426,7 @@ func (a *App) getTaskTool() agentFuncTool {
 			subtasks := []map[string]any{}
 
 			for _, row := range subtaskRows {
-				fields := agentTaskFields(row, people)
+				fields := agentTaskFields(row, people, agentClockOf(ctx, user).location)
 				subtasks = append(subtasks, agentFieldsByTitle(fields, titles))
 			}
 
@@ -435,12 +435,12 @@ func (a *App) getTaskTool() agentFuncTool {
 				comments = []model.TaskComment{}
 			}
 
-			taskFields := agentTaskFields(task, people)
+			taskFields := agentTaskFields(task, people, agentClockOf(ctx, user).location)
 
 			result := map[string]any{
 				"task":     agentFieldsByTitle(taskFields, titles),
 				"subtasks": subtasks,
-				"comments": a.agentTaskComments(comments),
+				"comments": a.agentTaskComments(comments, agentClockOf(ctx, user).location),
 			}
 
 			return toolOutput(result)
@@ -450,7 +450,7 @@ func (a *App) getTaskTool() agentFuncTool {
 
 // agentTaskComments leaves out the activity lines the task page shows among
 // the comments, such as "task_created", which say nothing a person wrote.
-func (a *App) agentTaskComments(comments []model.TaskComment) []agentTaskComment {
+func (a *App) agentTaskComments(comments []model.TaskComment, location *time.Location) []agentTaskComment {
 	comments = slices.DeleteFunc(slices.Clone(comments), func(comment model.TaskComment) bool {
 		isActivity := comment.ActivityType != ""
 		isEmpty := strings.TrimSpace(comment.Content) == ""
@@ -478,7 +478,7 @@ func (a *App) agentTaskComments(comments []model.TaskComment) []agentTaskComment
 	for _, comment := range comments {
 		agentComment := agentTaskComment{
 			Author: names[comment.UserID],
-			Time:   agentTimeFromNumber(comment.CreatedAt),
+			Time:   agentTimeFromNumber(comment.CreatedAt, location),
 			Text:   shortenForAgent(comment.Content),
 		}
 
@@ -517,7 +517,7 @@ func (a *App) listMyTasksTool() agentFuncTool {
 				tasks := []map[string]any{}
 
 				for _, row := range section.Tasks {
-					tasks = append(tasks, agentTaskFields(row, people))
+					tasks = append(tasks, agentTaskFields(row, people, agentClockOf(ctx, user).location))
 				}
 
 				agentSection := map[string]any{
@@ -713,7 +713,7 @@ func (a *App) createTaskTool() agentFuncTool {
 				return "", fmt.Errorf("the task %s was created, but its columns were not all set (set: %s): %w", taskID, strings.Join(set, ", "), err)
 			}
 
-			return toolOutput(map[string]any{"result": "created", "task": agentTaskFields(*task, people), "columns_set": set})
+			return toolOutput(map[string]any{"result": "created", "task": agentTaskFields(*task, people, agentClockOf(ctx, user).location), "columns_set": set})
 		},
 	)
 }
