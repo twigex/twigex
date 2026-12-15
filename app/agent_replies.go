@@ -214,7 +214,7 @@ func (a *App) CreateAgentThread(ctx context.Context, user model.User, input mode
 		return nil, model.NewAppError("agents.save_failed", http.StatusInternalServerError)
 	}
 
-	_, appErr = a.startAgentReply(ctx, user, thread, text)
+	_, appErr = a.startAgentReply(ctx, user, thread, text, nil)
 	if appErr != nil {
 		a.deleteUnstartedAgentThread(thread.ID)
 		return nil, appErr
@@ -256,7 +256,57 @@ func (a *App) SendAgentMessage(ctx context.Context, user model.User, threadID st
 		return nil, appErr
 	}
 
-	return a.startAgentReply(ctx, user, *thread, text)
+	return a.startAgentReply(ctx, user, *thread, text, nil)
+}
+
+// The later messages answer the old text, so they go too. Whatever the agent
+// already did, such as a message it sent, stays done.
+func (a *App) EditAgentMessage(ctx context.Context, user model.User, threadID string, messageID string, input model.AgentMessageInput) (*model.AgentMessage, *model.AppError) {
+	if !a.canUseAgents(user) {
+		return nil, model.NewAppError("agents.disabled", http.StatusNotFound)
+	}
+
+	text := strings.TrimSpace(input.Text)
+
+	appErr := validateAgentMessage(text)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	dbCtx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	thread, appErr := a.getOwnAgentThread(dbCtx, user, threadID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	history, err := a.Store.Agents.GetMessages(dbCtx, threadID)
+	if err != nil {
+		tlog.Errorw("Failed to get agent messages", "thread_id", threadID, "error", err)
+		return nil, model.NewAppError("agents.get_failed", http.StatusInternalServerError)
+	}
+
+	editedIndex := slices.IndexFunc(history, func(message model.AgentMessage) bool {
+		return message.ID == messageID && message.Role == model.AgentRoleUser
+	})
+	if editedIndex == -1 {
+		return nil, model.NewAppError("agents.message_not_found", http.StatusNotFound)
+	}
+
+	edited := history[editedIndex]
+
+	message, appErr := a.startAgentReply(ctx, user, *thread, text, &edited)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	a.sendAgentEvent(user.ID, model.AgentEventMessagesReplaced, map[string]any{
+		"thread_id":     threadID,
+		"from_position": edited.Position,
+	})
+
+	return message, nil
 }
 
 // SummarizeAgentThread summarizes the thread up to its last turn in the
@@ -556,7 +606,7 @@ func (a *App) getOwnAgentThread(ctx context.Context, user model.User, threadID s
 	return thread, nil
 }
 
-func (a *App) startAgentReply(ctx context.Context, user model.User, thread model.AgentThread, text string) (*model.AgentMessage, *model.AppError) {
+func (a *App) startAgentReply(ctx context.Context, user model.User, thread model.AgentThread, text string, edited *model.AgentMessage) (*model.AgentMessage, *model.AppError) {
 	dbCtx, cancelDB := a.dbCtx(ctx)
 	defer cancelDB()
 
@@ -587,7 +637,13 @@ func (a *App) startAgentReply(ctx context.Context, user model.User, thread model
 		return nil, appErr
 	}
 
-	userMessage, history, err := a.saveUserMessage(dbCtx, thread, text)
+	userMessage, history, err := a.saveUserMessage(dbCtx, thread, text, edited)
+	if errors.Is(err, model.ErrAgentMessageGone) {
+		a.agentReplies.finish(thread.ID)
+		cancelReply()
+		return nil, model.NewAppError("agents.message_not_found", http.StatusNotFound)
+	}
+
 	if errors.Is(err, sql.ErrNoRows) {
 		a.agentReplies.finish(thread.ID)
 		cancelReply()
@@ -614,15 +670,10 @@ func (a *App) startAgentReply(ctx context.Context, user model.User, thread model
 	return userMessage, nil
 }
 
-func (a *App) saveUserMessage(ctx context.Context, thread model.AgentThread, text string) (*model.AgentMessage, []model.AgentMessage, error) {
+// An edit removes a tool call waiting for approval with the rest, so no
+// skipped answers are added for it.
+func (a *App) saveUserMessage(ctx context.Context, thread model.AgentThread, text string, edited *model.AgentMessage) (*model.AgentMessage, []model.AgentMessage, error) {
 	threadID := thread.ID
-
-	history, err := a.Store.Agents.GetMessages(ctx, threadID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	newMessages := skippedToolCallAnswers(threadID, waitingToolCalls(history), thread.ReplyStatus)
 	now := time.Now().Unix()
 
 	message := model.AgentMessage{
@@ -633,14 +684,29 @@ func (a *App) saveUserMessage(ctx context.Context, thread model.AgentThread, tex
 		CreatedAt: now,
 	}
 
-	newMessages = append(newMessages, message)
-
-	err = a.Store.Agents.AddMessages(ctx, newMessages)
-	if err != nil {
-		return nil, nil, err
+	if edited != nil {
+		err := a.Store.Agents.ReplaceMessagesFrom(ctx, threadID, edited.ID, []model.AgentMessage{message})
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
-	history, err = a.Store.Agents.GetMessages(ctx, threadID)
+	if edited == nil {
+		history, err := a.Store.Agents.GetMessages(ctx, threadID)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		newMessages := skippedToolCallAnswers(threadID, waitingToolCalls(history), thread.ReplyStatus)
+		newMessages = append(newMessages, message)
+
+		err = a.Store.Agents.AddMessages(ctx, newMessages)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+
+	history, err := a.Store.Agents.GetMessages(ctx, threadID)
 	if err != nil {
 		return nil, nil, err
 	}

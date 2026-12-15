@@ -299,6 +299,9 @@ export function handleEvent(msg) {
         case agentEvents.ThreadChanged:
             useAgentsStore().applyThreadChange(msg.data.thread);
             break;
+        case agentEvents.MessagesReplaced:
+            useAgentsStore().applyMessagesReplaced(msg.data);
+            break;
         default:
             return;
     }

@@ -61,6 +61,13 @@ const agentService = {
     sendMessage(threadId, text) {
         return axios.post(`${threadPath(threadId)}/messages`, { text }, { params: userClock() });
     },
+    editMessage(threadId, messageId, text) {
+        return axios.post(
+            `${threadPath(threadId)}/messages/${encodeURIComponent(messageId)}/edit`,
+            { text },
+            { params: userClock() },
+        );
+    },
     archiveThread(threadId) {
         return axios.post(`${threadPath(threadId)}/archive`);
     },

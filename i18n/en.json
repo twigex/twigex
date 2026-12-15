@@ -124,6 +124,10 @@
     "translation": "Agent not found."
   },
   {
+    "id": "agents.message_not_found",
+    "translation": "Message not found."
+  },
+  {
     "id": "agents.thread_not_found",
     "translation": "Conversation not found."
   },

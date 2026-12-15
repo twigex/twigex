@@ -124,6 +124,10 @@
     "translation": "Агент табылмады."
   },
   {
+    "id": "agents.message_not_found",
+    "translation": "Хабар табылмады."
+  },
+  {
     "id": "agents.thread_not_found",
     "translation": "Әңгіме табылмады."
   },

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -195,6 +196,29 @@ func (f *fakeAgentStore) AddMessages(_ context.Context, messages []model.AgentMe
 		message.Position = len(f.messages[message.ThreadID])
 		f.messages[message.ThreadID] = append(f.messages[message.ThreadID], message)
 	}
+
+	return nil
+}
+
+func (f *fakeAgentStore) ReplaceMessagesFrom(_ context.Context, threadID string, fromMessageID string, messages []model.AgentMessage) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	fromPosition := slices.IndexFunc(f.messages[threadID], func(message model.AgentMessage) bool {
+		return message.ID == fromMessageID && message.Role == model.AgentRoleUser
+	})
+	if fromPosition == -1 {
+		return model.ErrAgentMessageGone
+	}
+
+	kept := append([]model.AgentMessage{}, f.messages[threadID][:fromPosition]...)
+
+	for _, message := range messages {
+		message.Position = len(kept)
+		kept = append(kept, message)
+	}
+
+	f.messages[threadID] = kept
 
 	return nil
 }

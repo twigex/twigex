@@ -3,6 +3,8 @@
 
 package model
 
+import "errors"
+
 const (
 	AgentRoleUser       = "user"
 	AgentRoleAgent      = "agent"
@@ -11,16 +13,17 @@ const (
 )
 
 const (
-	AgentEventReplyText      = "agent_reply_text"
-	AgentEventToolStarted    = "agent_tool_started"
-	AgentEventToolFinished   = "agent_tool_finished"
-	AgentEventReplyFinished  = "agent_reply_finished"
-	AgentEventReplyFailed    = "agent_reply_failed"
-	AgentEventApprovalNeeded = "agent_approval_needed"
-	AgentEventThreadDeleted  = "agent_thread_deleted"
-	AgentEventThreadChanged  = "agent_thread_changed"
-	AgentEventSummaryStarted = "agent_summary_started"
-	AgentEventSummaryEnded   = "agent_summary_ended"
+	AgentEventReplyText        = "agent_reply_text"
+	AgentEventToolStarted      = "agent_tool_started"
+	AgentEventToolFinished     = "agent_tool_finished"
+	AgentEventReplyFinished    = "agent_reply_finished"
+	AgentEventReplyFailed      = "agent_reply_failed"
+	AgentEventApprovalNeeded   = "agent_approval_needed"
+	AgentEventThreadDeleted    = "agent_thread_deleted"
+	AgentEventThreadChanged    = "agent_thread_changed"
+	AgentEventSummaryStarted   = "agent_summary_started"
+	AgentEventSummaryEnded     = "agent_summary_ended"
+	AgentEventMessagesReplaced = "agent_messages_replaced"
 )
 
 const (
@@ -112,6 +115,8 @@ type AgentInput struct {
 	IsSystem      bool            `json:"is_system"`
 	Limits        AgentLimits     `json:"limits"`
 }
+
+var ErrAgentMessageGone = errors.New("the message is no longer in the thread")
 
 type AgentThreadInput struct {
 	AgentID string `json:"agent_id"`

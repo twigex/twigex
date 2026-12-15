@@ -829,6 +829,7 @@ type AgentStore interface {
 	RenameThread(ctx context.Context, threadID string, title string) error
 	SetThreadArchivedAt(ctx context.Context, threadID string, archivedAt int64) error
 	AddMessages(ctx context.Context, messages []model.AgentMessage) error
+	ReplaceMessagesFrom(ctx context.Context, threadID string, fromMessageID string, messages []model.AgentMessage) error
 	GetMessages(ctx context.Context, threadID string) ([]model.AgentMessage, error)
 	GetMessagePage(ctx context.Context, threadID string, beforePosition int, turns int) ([]model.AgentMessage, error)
 	GetMessagesAfter(ctx context.Context, threadID string, afterPosition int) ([]model.AgentMessage, error)

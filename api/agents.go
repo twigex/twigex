@@ -22,6 +22,7 @@ func (a *API) initAgents() {
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}", a.deleteAgentThread).Methods("DELETE")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.getAgentThreadMessages).Methods("GET")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages", a.sendAgentMessage).Methods("POST")
+	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/messages/{message_id}/edit", a.editAgentMessage).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/stop", a.stopAgentReply).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/archive", a.archiveAgentThread).Methods("POST")
 	a.BaseRoutes.Agents.HandleFunc("/threads/{id}/summarize", a.summarizeAgentThread).Methods("POST")
@@ -216,6 +217,31 @@ func (a *API) sendAgentMessage(w http.ResponseWriter, r *http.Request) {
 	ctx := a.app.WithAgentClock(r.Context(), *user, query.Get("tz"), query.Get("clock"))
 
 	message, appErr := a.app.SendAgentMessage(ctx, *user, mux.Vars(r)["id"], input)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, message)
+}
+
+func (a *API) editAgentMessage(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var input model.AgentMessageInput
+	if !decodeBody(w, r, &input) {
+		return
+	}
+
+	query := r.URL.Query()
+	ctx := a.app.WithAgentClock(r.Context(), *user, query.Get("tz"), query.Get("clock"))
+	vars := mux.Vars(r)
+
+	message, appErr := a.app.EditAgentMessage(ctx, *user, vars["id"], vars["message_id"], input)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

@@ -124,6 +124,10 @@
     "translation": "Aģents nav atrasts."
   },
   {
+    "id": "agents.message_not_found",
+    "translation": "Ziņa nav atrasta."
+  },
+  {
     "id": "agents.thread_not_found",
     "translation": "Saruna nav atrasta."
   },
