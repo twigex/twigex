@@ -5,8 +5,23 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
     <div
-        class="flex space-x-3 border-t border-gray-200 px-3 pt-2 transition-colors hover:bg-gray-100"
+        class="group relative flex space-x-3 border-t border-gray-200 px-3 pt-2 transition-colors hover:bg-gray-100"
     >
+        <div
+            v-if="editable && !editing"
+            class="pointer-events-none absolute -top-5 right-2 z-10 flex items-center rounded-md border bg-white p-1 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+        >
+            <button
+                type="button"
+                class="rounded-md p-1 hover:bg-gray-100"
+                :title="t('agents.message.edit')"
+                :aria-label="t('agents.message.edit')"
+                @click="startEditing"
+            >
+                <PencilIcon class="size-6 text-gray-400" aria-hidden="true" />
+            </button>
+        </div>
+
         <div class="mt-2 size-8 flex-none">
             <UserAvatar v-if="fromUser" :user="userStore.user" />
             <AgentAvatar v-else />
@@ -18,6 +33,43 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <span v-if="createdAt" class="text-xs text-gray-500">
                     {{ getDateAndTime(createdAt) }}
                 </span>
+            </div>
+
+            <div
+                v-if="editing"
+                ref="editBox"
+                class="mt-1 rounded-xl border border-gray-200 bg-white transition-colors focus-within:border-indigo-400 focus-within:ring-1 focus-within:ring-indigo-400"
+            >
+                <textarea
+                    ref="editInput"
+                    v-model="draft"
+                    rows="1"
+                    class="block max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent px-3 pb-1 pt-2.5 text-sm text-gray-900 focus:outline-none focus:ring-0"
+                    @input="fitEditBox"
+                    @keydown.enter.exact="saveOnEnter"
+                    @keydown.esc="editing = false"
+                />
+                <div class="flex items-center justify-between gap-x-3 px-3 pb-2">
+                    <p class="text-xs text-gray-500">{{ t("agents.message.edit_warning") }}</p>
+                    <div class="flex flex-none items-center gap-x-1.5">
+                        <button
+                            type="button"
+                            class="rounded-md px-3 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100"
+                            @click="editing = false"
+                        >
+                            {{ t("common.button.cancel") }}
+                        </button>
+                        <button
+                            type="button"
+                            :disabled="!canSave"
+                            class="rounded-md px-3 py-1.5 text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                            :class="canSave ? 'bg-indigo-600 hover:bg-indigo-500' : 'bg-gray-300'"
+                            @click="saveEdit"
+                        >
+                            {{ t("common.button.update") }}
+                        </button>
+                    </div>
+                </div>
             </div>
 
             <div v-if="toolCalls.length" class="mt-1 flex flex-wrap gap-1.5">
@@ -49,7 +101,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
 
             <div
-                v-if="text"
+                v-if="text && !editing"
                 class="prose chat-markdown mt-0.5 w-full max-w-full break-words text-sm text-gray-600"
             >
                 <MessageContent :text="text" />
@@ -70,12 +122,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
     ClockIcon,
     ExclamationCircleIcon,
     MinusCircleIcon,
     NoSymbolIcon,
+    PencilIcon,
     WrenchScrewdriverIcon,
 } from "@heroicons/vue/24/outline";
 import UserAvatar from "@/components/UserAvatar.vue";
@@ -114,7 +167,13 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    editable: {
+        type: Boolean,
+        default: false,
+    },
 });
+
+const emit = defineEmits(["edit"]);
 
 const userStore = useUserStore();
 const { getDateAndTime } = useDateOperations();
@@ -123,6 +182,74 @@ const { agentToolLabel } = useAgentToolLabels();
 const typingDotDelays = ["0ms", "150ms", "300ms"];
 
 const fromUser = computed(() => props.role === agentRoles.User);
+
+const editing = ref(false);
+const draft = ref("");
+const editInput = ref(null);
+const editBox = ref(null);
+
+const canSave = computed(() => {
+    const text = draft.value.trim();
+
+    return text !== "" && text !== props.text;
+});
+
+// The agent may start replying, from another tab, while the box is open, and
+// a save would then only fail.
+watch(
+    () => props.editable,
+    (editable) => {
+        if (!editable) {
+            editing.value = false;
+        }
+    },
+);
+
+async function startEditing() {
+    draft.value = props.text;
+    editing.value = true;
+
+    await nextTick();
+
+    const end = draft.value.length;
+
+    editInput.value?.focus({ preventScroll: true });
+    editInput.value?.setSelectionRange(end, end);
+    fitEditBox();
+}
+
+// Sized to the wrapped text, not its line breaks, since a prompt is often one
+// long line. The box stays in view as it grows, so its buttons do too.
+function fitEditBox() {
+    const input = editInput.value;
+
+    if (!input) {
+        return;
+    }
+
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+    editBox.value?.scrollIntoView({ block: "nearest" });
+}
+
+// Enter that confirms an input method's text, such as Japanese, is not a save.
+function saveOnEnter(event) {
+    if (event.isComposing) {
+        return;
+    }
+
+    event.preventDefault();
+    saveEdit();
+}
+
+function saveEdit() {
+    if (!canSave.value) {
+        return;
+    }
+
+    emit("edit", draft.value.trim());
+    editing.value = false;
+}
 
 const toolChips = computed(() => {
     const chips = [];

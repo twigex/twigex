@@ -124,6 +124,10 @@
     "translation": "Nie znaleziono agenta."
   },
   {
+    "id": "agents.message_not_found",
+    "translation": "Nie znaleziono wiadomości."
+  },
+  {
     "id": "agents.thread_not_found",
     "translation": "Nie znaleziono rozmowy."
   },

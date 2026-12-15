@@ -650,3 +650,66 @@ func TestArchivedThreadsAreListedApart(t *testing.T) {
 		t.Errorf("want only the archived thread, archived at 300 and updated at 200, got %+v", listed)
 	}
 }
+
+func TestReplaceMessagesFromDropsTheLaterOnes(t *testing.T) {
+	db := requireDB(t)
+	resetAgentTables(t)
+
+	repo := NewAgentRepository(db)
+	ctx := context.Background()
+	thread := testThread("user-a", 100)
+
+	err := repo.CreateThread(ctx, thread)
+	if err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+
+	history := []model.AgentMessage{
+		{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleUser, Text: "First", CreatedAt: 100},
+		{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleAgent, Text: "First answer", CreatedAt: 101},
+		{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleUser, Text: "Second", CreatedAt: 102},
+		{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleAgent, Text: "Second answer", CreatedAt: 103},
+	}
+
+	err = repo.AddMessages(ctx, history)
+	if err != nil {
+		t.Fatalf("AddMessages: %v", err)
+	}
+
+	edited := model.AgentMessage{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleUser, Text: "Second, edited", CreatedAt: 104}
+
+	err = repo.ReplaceMessagesFrom(ctx, thread.ID, history[2].ID, []model.AgentMessage{edited})
+	if err != nil {
+		t.Fatalf("ReplaceMessagesFrom: %v", err)
+	}
+
+	messages, err := repo.GetMessages(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("GetMessages: %v", err)
+	}
+
+	if len(messages) != 3 {
+		t.Fatalf("want the first turn and the edit, got %d messages", len(messages))
+	}
+
+	last := messages[2]
+	if last.ID != edited.ID || last.Position != 2 || last.Text != "Second, edited" {
+		t.Errorf("want the edit in the old message's place, got %+v", last)
+	}
+
+	again := model.AgentMessage{ID: model.NewID(), ThreadID: thread.ID, Role: model.AgentRoleUser, Text: "From an old screen", CreatedAt: 105}
+
+	err = repo.ReplaceMessagesFrom(ctx, thread.ID, history[2].ID, []model.AgentMessage{again})
+	if !errors.Is(err, model.ErrAgentMessageGone) {
+		t.Fatalf("want a replaced message refused, got %v", err)
+	}
+
+	messages, err = repo.GetMessages(ctx, thread.ID)
+	if err != nil {
+		t.Fatalf("GetMessages: %v", err)
+	}
+
+	if len(messages) != 3 || messages[2].ID != edited.ID {
+		t.Errorf("want the earlier edit kept, got %+v", messages)
+	}
+}

@@ -54,6 +54,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :tool-calls="row.toolCalls"
                             :agent-name="agentName"
                             :created-at="row.createdAt"
+                            :editable="canEdit(row)"
+                            @edit="(text) => editMessage(row.id, text)"
                         />
                     </template>
 
@@ -444,6 +446,29 @@ function handleScroll(event) {
 function scrollToLatest() {
     scroll.scrollToNewest();
     showScrollButton.value = false;
+}
+
+// An edit replaces what came after it, so it waits until no reply is running.
+function canEdit(row) {
+    if (row.role !== agentRoles.User) {
+        return false;
+    }
+
+    if (isReplying.value || loadingThread.value || isArchived.value || agentGone.value) {
+        return false;
+    }
+
+    const saved = messages.value.some((message) => {
+        return message.id === row.id && message.position !== undefined;
+    });
+
+    return saved;
+}
+
+async function editMessage(messageId, text) {
+    scrollToLatest();
+
+    await agentsStore.editMessage(messageId, text);
 }
 
 async function sendMessage(text) {

@@ -353,6 +353,60 @@ export const useAgentsStore = defineStore("agents", {
                 return false;
             }
         },
+        async editMessage(messageId, text) {
+            if (!this.currentThread) {
+                return false;
+            }
+
+            const threadId = this.currentThread.id;
+            const edited = this.messages.find((message) => message.id === messageId);
+
+            if (!edited || edited.position === undefined) {
+                return false;
+            }
+
+            const previousMessages = this.messages;
+            const previousStatus = this.currentThread.reply_status;
+            const previousApprovals = this.approvals;
+            const kept = savedMessages(this.messages).filter(
+                (message) => message.position < edited.position,
+            );
+
+            this.resetLiveReply();
+            this.messages = [...kept, this.localUserMessage(text)];
+            this.approvals = [];
+            this.setReplyStatus(threadId, agentReplyStatus.Writing);
+
+            try {
+                await agentService.editMessage(threadId, messageId, text);
+
+                return true;
+            } catch {
+                if (this.isShowing(threadId)) {
+                    this.messages = previousMessages;
+                    this.approvals = previousApprovals;
+                }
+
+                this.setReplyStatus(threadId, previousStatus);
+                showError("agents.errors.edit");
+
+                return false;
+            }
+        },
+        // Another tab showing the thread drops the replaced messages too, so
+        // the reply that follows is added after the right ones.
+        applyMessagesReplaced(data) {
+            this.setReplyStatus(data.thread_id, agentReplyStatus.Writing);
+
+            if (!this.isShowing(data.thread_id)) {
+                return;
+            }
+
+            this.messages = this.messages.filter((message) => {
+                return message.position === undefined || message.position < data.from_position;
+            });
+            this.approvals = [];
+        },
         // Summarizing runs like a reply: the thread shows as writing until
         // the summary is saved, and the same events end it.
         async summarizeThread(threadId) {

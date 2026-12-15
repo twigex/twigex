@@ -299,16 +299,75 @@ func (r *agentRepository) AddMessages(ctx context.Context, messages []model.Agen
 
 	threadID := messages[0].ThreadID
 
-	var lockedThreadID string
-
-	err = tx.QueryRowContext(ctx, "SELECT id FROM agent_threads WHERE id = ? FOR UPDATE", threadID).Scan(&lockedThreadID)
+	err = lockAgentThread(ctx, tx, threadID)
 	if err != nil {
 		return err
 	}
 
-	var nextPosition int
+	err = insertAgentMessages(ctx, tx, threadID, messages)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// One transaction, so an edit that fails leaves the thread as it was. The
+// message is looked up under the lock, since an edit from another tab may
+// have replaced it.
+func (r *agentRepository) ReplaceMessagesFrom(ctx context.Context, threadID string, fromMessageID string, messages []model.AgentMessage) error {
+	tx, err := r.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	err = lockAgentThread(ctx, tx, threadID)
+	if err != nil {
+		return err
+	}
+
+	var fromPosition int
 
 	err = tx.QueryRowContext(ctx,
+		"SELECT position FROM agent_messages WHERE thread_id = ? AND id = ? AND role = ?",
+		threadID,
+		fromMessageID,
+		model.AgentRoleUser,
+	).Scan(&fromPosition)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.ErrAgentMessageGone
+	}
+
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx, "DELETE FROM agent_messages WHERE thread_id = ? AND position >= ?", threadID, fromPosition)
+	if err != nil {
+		return err
+	}
+
+	err = insertAgentMessages(ctx, tx, threadID, messages)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+func lockAgentThread(ctx context.Context, tx *sql.Tx, threadID string) error {
+	var lockedThreadID string
+
+	err := tx.QueryRowContext(ctx, "SELECT id FROM agent_threads WHERE id = ? FOR UPDATE", threadID).Scan(&lockedThreadID)
+
+	return err
+}
+
+func insertAgentMessages(ctx context.Context, tx *sql.Tx, threadID string, messages []model.AgentMessage) error {
+	var nextPosition int
+
+	err := tx.QueryRowContext(ctx,
 		"SELECT COALESCE(MAX(position) + 1, 0) FROM agent_messages WHERE thread_id = ?",
 		threadID,
 	).Scan(&nextPosition)
@@ -343,7 +402,7 @@ func (r *agentRepository) AddMessages(ctx context.Context, messages []model.Agen
 		nextPosition++
 	}
 
-	return tx.Commit()
+	return nil
 }
 
 func (r *agentRepository) GetMessages(ctx context.Context, threadID string) ([]model.AgentMessage, error) {

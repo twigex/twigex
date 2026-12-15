@@ -26,6 +26,7 @@ const agentEvents = {
     ApprovalNeeded: "agent_approval_needed",
     ThreadDeleted: "agent_thread_deleted",
     ThreadChanged: "agent_thread_changed",
+    MessagesReplaced: "agent_messages_replaced",
     SummaryStarted: "agent_summary_started",
     SummaryEnded: "agent_summary_ended",
 };

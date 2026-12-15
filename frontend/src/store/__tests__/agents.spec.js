@@ -14,6 +14,7 @@ vi.mock("@/services/agentService", () => ({
         archiveThread: vi.fn(),
         unarchiveThread: vi.fn(),
         sendMessage: vi.fn(),
+        editMessage: vi.fn(),
         approveToolCall: vi.fn(),
         declineToolCall: vi.fn(),
         deleteThread: vi.fn(),
@@ -193,6 +194,64 @@ describe("agents store", () => {
         expect(sent).toBe(false);
         expect(store.messages).toHaveLength(0);
         expect(store.currentThread.reply_status).toBe(agentReplyStatus.Ready);
+    });
+
+    it("keeps only the messages before an edited one while the agent answers again", async () => {
+        const store = useAgentsStore();
+
+        showThread(store, { id: "thread-a", reply_status: agentReplyStatus.Ready });
+        store.messages = [
+            { id: "m0", role: "user", text: "First", position: 0 },
+            { id: "m1", role: "agent", text: "First answer", position: 1 },
+            { id: "m2", role: "user", text: "Second", position: 2 },
+            { id: "m3", role: "agent", text: "Second answer", position: 3 },
+        ];
+        agentService.editMessage.mockResolvedValue({ data: {} });
+
+        const edited = await store.editMessage("m2", "Second, again");
+
+        expect(edited).toBe(true);
+        expect(agentService.editMessage).toHaveBeenCalledWith("thread-a", "m2", "Second, again");
+        expect(store.messages.map((message) => message.text)).toEqual([
+            "First",
+            "First answer",
+            "Second, again",
+        ]);
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.Writing);
+    });
+
+    it("puts the messages back when an edit fails", async () => {
+        const store = useAgentsStore();
+        const messages = [
+            { id: "m0", role: "user", text: "First", position: 0 },
+            { id: "m1", role: "agent", text: "First answer", position: 1 },
+        ];
+
+        showThread(store, { id: "thread-a", reply_status: agentReplyStatus.Ready });
+        store.messages = messages;
+        agentService.editMessage.mockRejectedValue(new Error("network"));
+
+        const edited = await store.editMessage("m0", "Changed");
+
+        expect(edited).toBe(false);
+        expect(store.messages).toEqual(messages);
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.Ready);
+    });
+
+    it("drops the replaced messages when another tab edits the open thread", () => {
+        const store = useAgentsStore();
+
+        showThread(store, { id: "thread-a", reply_status: agentReplyStatus.Ready });
+        store.messages = [
+            { id: "m0", role: "user", text: "First", position: 0 },
+            { id: "m1", role: "agent", text: "First answer", position: 1 },
+            { id: "m2", role: "user", text: "Second", position: 2 },
+        ];
+
+        store.applyMessagesReplaced({ thread_id: "thread-a", from_position: 1 });
+
+        expect(store.messages.map((message) => message.id)).toEqual(["m0"]);
+        expect(store.currentThread.reply_status).toBe(agentReplyStatus.Writing);
     });
 
     it("follows a summary of the open thread from start to end", () => {

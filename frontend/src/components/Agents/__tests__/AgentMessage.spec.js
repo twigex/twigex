@@ -20,6 +20,7 @@ function toolCall(id, toolName, state) {
 describe("AgentMessage", () => {
     beforeEach(() => {
         setActivePinia(createPinia());
+        Element.prototype.scrollIntoView = vi.fn();
     });
 
     it("shows a tool used several times as one chip with a count", () => {
@@ -57,5 +58,36 @@ describe("AgentMessage", () => {
             .map((chip) => chip.text().replace(/\s+/g, " "));
 
         expect(chips).toEqual(["Used Query datasets ×2", "Query datasets failed"]);
+    });
+    it("sends the changed text when an edit is saved", async () => {
+        const wrapper = mount(AgentMessage, {
+            props: { role: "user", text: "Hello", editable: true },
+        });
+
+        await wrapper.find("button[aria-label]").trigger("click");
+        await wrapper.find("textarea").setValue("Hello again");
+        await wrapper.find("textarea").trigger("keydown", { key: "Enter" });
+
+        expect(wrapper.emitted("edit")).toEqual([["Hello again"]]);
+        expect(wrapper.find("textarea").exists()).toBe(false);
+    });
+
+    it("closes the edit box when the message can no longer be edited", async () => {
+        const wrapper = mount(AgentMessage, {
+            props: { role: "user", text: "Hello", editable: true },
+        });
+
+        await wrapper.find("button[aria-label]").trigger("click");
+        await wrapper.setProps({ editable: false });
+
+        expect(wrapper.find("textarea").exists()).toBe(false);
+    });
+
+    it("offers no edit on a message that cannot be edited", () => {
+        const wrapper = mount(AgentMessage, {
+            props: { role: "user", text: "Hello" },
+        });
+
+        expect(wrapper.find("button[aria-label]").exists()).toBe(false);
     });
 });
