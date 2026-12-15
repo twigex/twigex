@@ -2576,6 +2576,7 @@
     "agents.tools.send_direct_message": "Send direct messages",
     "agents.tools.add_channel_members": "Add people to channels",
     "agents.tools.list_my_drives": "List my drives",
+    "agents.tools.list_shared_with_me": "List files shared with me",
     "agents.tools.list_folder": "Browse folders",
     "agents.tools.get_file_info": "File details",
     "agents.tools.read_file_text": "Read text files",

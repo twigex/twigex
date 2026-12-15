@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -24,6 +25,12 @@ const (
 	agentFolderListMaxLength = 200
 )
 
+type agentSharedFile struct {
+	agentFile
+	Owner  string `json:"owner"`
+	Access string `json:"access"`
+}
+
 var agentReadableFileExtensions = []string{".txt", ".md", ".csv", ".json", ".log", ".xml", ".yaml", ".yml", ".html"}
 
 type agentFile struct {
@@ -37,6 +44,7 @@ type agentFile struct {
 func (a *App) agentFileTools() []agentTool {
 	return []agentTool{
 		{tool: a.listMyDrivesTool(), onByDefault: true},
+		{tool: a.listSharedWithMeTool(), onByDefault: true},
 		{tool: a.listFolderTool(), onByDefault: true},
 		{tool: a.getFileInfoTool(), onByDefault: true},
 		{tool: a.readFileTextTool(), onByDefault: false},
@@ -50,7 +58,7 @@ func agentFileFrom(file model.File, location *time.Location) agentFile {
 		Name:     file.DisplayName,
 		IsFolder: file.IsFolder || file.Type == agentDriveFileType,
 		Size:     file.Size,
-		Modified: agentTimeFromMilliseconds(file.Modified, location),
+		Modified: agentTimeFromSeconds(file.Modified, location),
 	}
 }
 
@@ -90,6 +98,53 @@ func (a *App) listMyDrivesTool() agentFuncTool {
 	)
 }
 
+func (a *App) listSharedWithMeTool() agentFuncTool {
+	return newAgentTool(
+		"list_shared_with_me",
+		"Lists the files and folders other people shared with the user, newest first, with each one's owner and whether the user can view, edit or manage it.",
+		objectSchema(map[string]any{}),
+		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
+			err := a.requireAgentPermission(user, model.FilePermissions.PermissionViewFiles)
+			if err != nil {
+				return "", err
+			}
+
+			shared, appErr := a.GetSharedFiles(user.ID)
+			if appErr != nil {
+				return "", agentToolError(appErr)
+			}
+
+			slices.SortFunc(shared, func(first, second model.File) int {
+				return cmp.Compare(second.Modified, first.Modified)
+			})
+
+			if len(shared) > agentFolderListMaxLength {
+				shared = shared[:agentFolderListMaxLength]
+			}
+
+			ownerIDs := []string{}
+
+			for _, file := range shared {
+				ownerIDs = append(ownerIDs, file.Owner)
+			}
+
+			owners := a.agentUserNames(ownerIDs)
+			location := agentClockOf(ctx, user).location
+			result := []agentSharedFile{}
+
+			for _, file := range shared {
+				result = append(result, agentSharedFile{
+					agentFile: agentFileFrom(file, location),
+					Owner:     owners[file.Owner],
+					Access:    file.AccessLevel.String(),
+				})
+			}
+
+			return toolOutput(result)
+		},
+	)
+}
+
 func (a *App) listFolderTool() agentFuncTool {
 	type input struct {
 		FolderID string `json:"folder_id"`
@@ -99,7 +154,7 @@ func (a *App) listFolderTool() agentFuncTool {
 		"list_folder",
 		"Lists the files and folders inside a folder or drive the user can open.",
 		objectSchema(map[string]any{
-			"folder_id": textField("The folder or drive id from list_my_drives or an earlier list_folder."),
+			"folder_id": textField("The folder or drive id from list_my_drives, list_shared_with_me or an earlier list_folder."),
 		}, "folder_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			err := a.requireAgentPermission(user, model.FilePermissions.PermissionViewFiles)
@@ -196,8 +251,8 @@ func (a *App) getFileInfoTool() agentFuncTool {
 				"is_folder":   file.IsFolder,
 				"size":        file.Size,
 				"owner":       details.OwnerEmail,
-				"modified":    agentTimeFromMilliseconds(details.Modified, agentClockOf(ctx, user).location),
-				"created":     agentTimeFromMilliseconds(details.Created, agentClockOf(ctx, user).location),
+				"modified":    agentTimeFromSeconds(details.Modified, agentClockOf(ctx, user).location),
+				"created":     agentTimeFromSeconds(details.Created, agentClockOf(ctx, user).location),
 				"shared_with": sharedWith,
 				"parent_id":   file.Parent,
 			}
