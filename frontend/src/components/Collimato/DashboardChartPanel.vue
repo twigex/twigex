@@ -14,7 +14,13 @@ SPDX-License-Identifier: AGPL-3.0-only
             <div
                 v-for="chart in availableCharts"
                 :key="chart.id"
-                class="rounded-lg border bg-white p-3"
+                :data-chart-id="chart.id"
+                :gs-w="newWidgetSize.w"
+                :gs-h="newWidgetSize.h"
+                :class="[
+                    'dashboard-chart-source rounded-lg border bg-white p-3',
+                    isAddedToGrid(chart.id) ? '' : 'cursor-grab',
+                ]"
             >
                 <div class="flex items-start justify-between gap-x-2">
                     <h3 class="flex-1 truncate text-sm font-medium text-gray-900">
@@ -60,6 +66,10 @@ const props = defineProps({
     charts: {
         type: Array,
         default: () => [],
+    },
+    newWidgetSize: {
+        type: Object,
+        required: true,
     },
 });
 

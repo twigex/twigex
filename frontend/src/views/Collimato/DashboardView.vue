@@ -50,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <div
                     v-show="charts.length > 0"
                     id="grid"
-                    class="grid-stack w-full min-h-full bg-gray-50"
+                    class="grid-stack w-full min-h-full shrink-0 bg-gray-50"
                 >
                     <ChartWidget
                         v-for="chart in charts"
@@ -84,6 +84,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 v-if="edit"
                 :available-charts="availableCharts"
                 :charts="charts"
+                :new-widget-size="newWidgetSize"
                 @add="addWidget"
                 @remove="removeWidget"
             />
@@ -139,9 +140,11 @@ const {
     startEdit,
     saveLayout,
     cancelEdit,
+    newWidgetSize,
 } = useDashboardGrid({
     dashboard,
     charts,
+    availableCharts,
     widgets,
     loaded,
     loadMapLayer,
