@@ -26,7 +26,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
             <div
                 v-if="message.message != ''"
-                class="text-xs text-gray-600 truncate line-clamp-2 leading-relaxed prose chat-markdown"
+                class="text-xs text-gray-600 truncate line-clamp-2 leading-relaxed prose chat-markdown [&_.md-blank-lines]:hidden"
             >
                 <MessageContent :text="message.message" />
             </div>

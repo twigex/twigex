@@ -25,6 +25,8 @@ const pendingLinkPreviewUpdates = new Map();
 
 const CLEAN_LEADING_ZW = /^(?:\u200B|\u200C|\u200D|\u200E|\u200F|\u2060|\uFEFF)+/; // strip leading zero-widths
 const SAFE_URL_PATTERN = /^(https?:\/\/)/i;
+// Only whole blank lines go, so the first line keeps its indent.
+const LEADING_BLANK_LINES = /^(?:[ \t]*\r?\n)+/;
 
 marked.setOptions({
     breaks: true,
@@ -39,6 +41,18 @@ function escapeHtml(text) {
 const renderer = {
     html({ text }) {
         return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    },
+
+    // Paragraphs have no margins, so each blank line typed between blocks is
+    // drawn as an empty line, as it was written.
+    space({ raw }) {
+        const blankLines = raw.split("\n").length - 2;
+
+        if (blankLines < 1) {
+            return "";
+        }
+
+        return `<div class="md-blank-lines" aria-hidden="true">${"<br>".repeat(blankLines)}</div>`;
     },
 
     paragraph({ tokens }) {
@@ -113,9 +127,19 @@ const highlightExtension = {
     },
 };
 
+// Indented text stays text: in chat, spaces at the start of a line are layout,
+// and code is written in ``` fences. Returning undefined skips marked's
+// indented code rule; false would fall back to it.
+const tokenizer = {
+    code() {
+        return undefined;
+    },
+};
+
 marked.use({
     useNewRenderer: true,
     renderer,
+    tokenizer,
     extensions: [highlightExtension],
 });
 
@@ -154,20 +178,12 @@ export default function useChatOperations() {
     // assigning channel.posts here re-triggers the effect that called it.
     const getCurrentChannel = (id) => channelsStore.channels.find((c) => c.id === id);
 
-    function preserveExtraBlankLines(input) {
-        return input.replace(/\r\n/g, "\n").replace(/\n{3,}/g, (m) => {
-            const extra = m.length - 2;
-
-            return "\n\n" + "\u00A0\n\n".repeat(extra);
-        });
-    }
-
     const renderMarkdown = (text) => {
         const cleaned = text.replace(CLEAN_LEADING_ZW, "");
 
-        const prepared = preserveExtraBlankLines(cleaned);
+        const trimmed = cleaned.replace(LEADING_BLANK_LINES, "").trimEnd();
 
-        const html = marked(prepared);
+        const html = marked(trimmed);
 
         const sanitized = DOMPurify.sanitize(html, {
             ADD_ATTR: ["target"],
