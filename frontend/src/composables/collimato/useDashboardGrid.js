@@ -11,9 +11,16 @@ import { extractErrorMessage } from "@/utils/errors";
 import { GridStack } from "gridstack";
 import "gridstack/dist/gridstack.min.css";
 
+// A fixed row height, close to what a laptop screen gave before. Rows as tall as
+// the columns are wide made charts taller than the window on wide screens.
+const ROW_HEIGHT_PX = 80;
+
+const NEW_WIDGET_SIZE = { w: 4, h: 4 };
+
 export function useDashboardGrid({
     dashboard,
     charts,
+    availableCharts,
     widgets,
     loaded,
     loadMapLayer,
@@ -28,22 +35,39 @@ export function useDashboardGrid({
     const layoutBeforeEdit = ref(null);
 
     let grid = null;
+    let listDragCancelled = false;
 
     function loadGrid() {
         grid = GridStack.init({
-            cellHeight: "auto",
+            cellHeight: ROW_HEIGHT_PX,
             resizable: { handles: "all" },
             animate: true,
             float: true,
             disableDrag: !edit.value,
             disableResize: !edit.value,
-            acceptWidgets: () => true,
+            acceptWidgets: (element) => canDropChart(element.dataset.chartId),
         });
 
         const myEvent = new Event("widget_resize");
 
         grid.on("drag", () => window.dispatchEvent(myEvent));
-        grid.on("resizestop", () => window.dispatchEvent(myEvent));
+        grid.on("dropped", (event, previousNode, droppedNode) => dropChart(droppedNode));
+
+        // Shrinking a widget shortens the grid, so the browser scrolls the panel
+        // by itself, and gridstack adds that scroll to the resize. The grid keeps
+        // its height until the resize ends.
+        grid.on("resizestart", () => {
+            grid.opts.minRow = grid.getRow();
+        });
+
+        grid.on("resizestop", () => {
+            grid.opts.minRow = 0;
+
+            grid.batchUpdate();
+            grid.commit();
+
+            window.dispatchEvent(myEvent);
+        });
 
         loaded.value = true;
     }
@@ -52,8 +76,75 @@ export function useDashboardGrid({
         window.dispatchEvent(new Event("widget_resize"));
     }
 
-    function addWidget(item) {
-        item.position = { x: 0, y: 0, w: 3, h: 2 };
+    function canDropChart(chartId) {
+        if (!chartId) {
+            return false;
+        }
+
+        const onDashboard = charts.value.some((chart) => chart.id === chartId);
+
+        return !onDashboard;
+    }
+
+    // Gridstack drops a copy of the list card where it was let go; the chart
+    // takes its place, at the same spot.
+    function dropChart(droppedNode) {
+        const chartId = droppedNode.el.dataset.chartId;
+        const position = {
+            x: droppedNode.x,
+            y: droppedNode.y,
+            w: droppedNode.w,
+            h: droppedNode.h,
+        };
+
+        grid.removeWidget(droppedNode.el, true, false);
+
+        if (listDragCancelled) {
+            return;
+        }
+
+        const chart = availableCharts.value.find((available) => available.id === chartId);
+
+        if (chart) {
+            addWidget(chart, position);
+        }
+    }
+
+    function cancelListDragOnEscape(event) {
+        if (event.key !== "Escape") {
+            return;
+        }
+
+        listDragCancelled = true;
+
+        // Gridstack has no way to cancel a drag from outside the grid, so the
+        // drag ends as if the mouse were let go, and the drop is thrown away.
+        document.dispatchEvent(new MouseEvent("mouseup"));
+    }
+
+    function startListDrag() {
+        listDragCancelled = false;
+
+        window.addEventListener("keydown", cancelListDragOnEscape, true);
+    }
+
+    function stopListDrag() {
+        window.removeEventListener("keydown", cancelListDragOnEscape, true);
+    }
+
+    async function setupDragFromList() {
+        await nextTick();
+
+        GridStack.setupDragIn(".dashboard-chart-source", {
+            appendTo: "body",
+            helper: "clone",
+            start: startListDrag,
+            stop: stopListDrag,
+        });
+    }
+
+    function addWidget(item, position = { x: 0, y: 0, ...NEW_WIDGET_SIZE }) {
+        item.position = position;
         charts.value.push(item);
 
         nextTick(() => {
@@ -94,6 +185,10 @@ export function useDashboardGrid({
         edit.value = on;
         grid.enableMove(on);
         grid.enableResize(on);
+
+        if (on) {
+            setupDragFromList();
+        }
 
         setTimeout(() => resizeWidget(), 300);
     }
@@ -179,6 +274,7 @@ export function useDashboardGrid({
 
     return {
         edit,
+        newWidgetSize: NEW_WIDGET_SIZE,
         saving,
         loadGrid,
         resizeWidget,
