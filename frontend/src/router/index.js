@@ -64,6 +64,7 @@ import MessageView from "@/views/Chat/MessageView.vue";
 import MeetingView from "@/views/Chat/MeetingView.vue";
 import GuestVideoView from "@/views/Guest/GuestVideoView.vue";
 import ChatRoom from "@/views/Chat/ChatRoom.vue";
+import ChatLayout from "@/views/Chat/ChatLayout.vue";
 import PasswordResetView from "@/views/Login/PasswordResetView.vue";
 import PasswordForgotView from "@/views/Login/PasswordForgotView.vue";
 import ProjectsView from "@/views/Projects/ProjectsView.vue";
@@ -347,50 +348,60 @@ const routes = [
             },
 
             {
-                path: "chat/agents/manage",
-                name: "chat-agents-manage",
+                path: "chat",
+                component: ChatLayout,
                 meta: {
                     requireAuth: true,
                     section: "chat",
-                },
-                component: () => import("@/views/Chat/AgentsView.vue"),
-            },
-
-            {
-                path: "chat/agents/:threadId?",
-                name: "chat-agents",
-                meta: {
-                    requireAuth: true,
-                    section: "chat",
-                },
-                component: () => import("@/views/Chat/AgentsView.vue"),
-            },
-
-            {
-                path: "chat/:chatId?",
-                name: "chat",
-                redirect: {
-                    name: "messages",
-                },
-                meta: {
-                    requireAuth: true,
                 },
                 children: [
                     {
-                        path: "messages",
-                        name: "messages",
+                        path: "agents/manage",
+                        name: "chat-agents-manage",
+                        meta: {
+                            requireAuth: true,
+                            section: "chat",
+                        },
+                        component: () => import("@/views/Chat/AgentsView.vue"),
+                    },
+
+                    {
+                        path: "agents/:threadId?",
+                        name: "chat-agents",
+                        meta: {
+                            requireAuth: true,
+                            section: "chat",
+                        },
+                        component: () => import("@/views/Chat/AgentsView.vue"),
+                    },
+
+                    {
+                        path: ":chatId?",
+                        name: "chat",
+                        redirect: {
+                            name: "messages",
+                        },
+                        meta: {
+                            requireAuth: true,
+                        },
+                        children: [
+                            {
+                                path: "messages",
+                                name: "messages",
+                                meta: { requireAuth: true },
+                                component: MessageView,
+                            },
+                        ],
+                        component: ChatRoom,
+                    },
+
+                    {
+                        path: "/meeting/:id",
+                        name: "meeting",
                         meta: { requireAuth: true },
-                        component: MessageView,
+                        component: MeetingView,
                     },
                 ],
-                component: ChatRoom,
-            },
-
-            {
-                path: "meeting/:id",
-                name: "meeting",
-                meta: { requireAuth: true },
-                component: MeetingView,
             },
 
             {
