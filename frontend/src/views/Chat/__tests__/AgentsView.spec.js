@@ -18,13 +18,7 @@ import AgentConversation from "@/components/Agents/AgentConversation.vue";
 import { useSettingsStore } from "@/store/settings";
 
 function mountView() {
-    return shallowMount(AgentsView, {
-        global: {
-            stubs: {
-                SidebarLayout: { template: "<div><slot /></div>" },
-            },
-        },
-    });
+    return shallowMount(AgentsView);
 }
 
 describe("AgentsView", () => {
