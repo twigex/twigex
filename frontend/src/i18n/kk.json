@@ -2576,6 +2576,7 @@
     "agents.tools.send_direct_message": "Жеке хабарлама жіберу",
     "agents.tools.add_channel_members": "Арнаға адам қосу",
     "agents.tools.list_my_drives": "Менің дискілерімді көрсету",
+    "agents.tools.list_shared_with_me": "Маған бөлісілген файлдарды көрсету",
     "agents.tools.list_folder": "Қалталарды шолу",
     "agents.tools.get_file_info": "Файл мәліметтері",
     "agents.tools.read_file_text": "Мәтіндік файлдарды оқу",

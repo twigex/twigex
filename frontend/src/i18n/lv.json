@@ -2576,6 +2576,7 @@
     "agents.tools.send_direct_message": "Sūtīt tiešās ziņas",
     "agents.tools.add_channel_members": "Pievienot cilvēkus kanāliem",
     "agents.tools.list_my_drives": "Rādīt manus diskus",
+    "agents.tools.list_shared_with_me": "Rādīt ar mani kopīgotos failus",
     "agents.tools.list_folder": "Pārlūkot mapes",
     "agents.tools.get_file_info": "Faila informācija",
     "agents.tools.read_file_text": "Lasīt teksta failus",
