@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import axios from "./api";
+import { getCsrfFromCookie } from "@/utils/utils";
 
 const chatService = {
     getChannels(urlParam = "") {
@@ -254,6 +255,17 @@ const chatService = {
 
     endCall(channelId) {
         return axios.post(`/channels/${channelId}/call/end`);
+    },
+
+    // Axios sends a request only after its interceptors resolve, which is too late on a
+    // reload, so a keepalive fetch is started straight away and outlives the page.
+    endCallOnPageLeave(channelId) {
+        return fetch(`/api/channels/${channelId}/call/end`, {
+            method: "POST",
+            keepalive: true,
+            credentials: "same-origin",
+            headers: { "X-CSRF-TOKEN": getCsrfFromCookie() },
+        });
     },
 
     setMeetingHost(channelId, meetingId, userId) {
