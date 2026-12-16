@@ -95,8 +95,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{ t("projects.grid_view.the_formula_will") }}
                         {{ chosenFormula.name.toLowerCase() }}
                         {{ t("projects.grid_view.all_values") }}
-                        <strong>{{ t("projects.grid_view.within_this_same_column") }}</strong
-                        >{{ t("projects.grid_view.no_field_selection_needed") }}
+                        <strong>{{ t("projects.grid_view.within_this_same_column") }}</strong>{{
+                            t("projects.grid_view.no_field_selection_needed")
+                        }}
                     </span>
                 </p>
             </div>
@@ -252,8 +253,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             >
                 <p class="text-sm text-gray-600">
                     {{ t("projects.grid_view.this_formula_description") }}
-                    <strong>{{ t("projects.grid_view.same_folmula") }}</strong
-                    >.
+                    <strong>{{ t("projects.grid_view.same_folmula") }}</strong>.
                 </p>
             </div>
         </div>
