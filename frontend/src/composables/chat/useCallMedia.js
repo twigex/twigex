@@ -159,9 +159,16 @@ export function useCallMedia(getRoom, props) {
             Track.Source.Camera,
         )?.track;
 
+        // Unpublishing and publishing a fresh track left the others without our video,
+        // so a running camera keeps its track and only changes the device behind it.
         if (existingCameraTrack) {
-            existingCameraTrack.stop();
-            await getRoom().localParticipant.unpublishTrack(existingCameraTrack);
+            try {
+                await getRoom().switchActiveDevice("videoinput", device.deviceId);
+            } catch (error) {
+                console.error("Error switching camera device:", error);
+            }
+
+            return;
         }
 
         try {
