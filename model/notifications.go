@@ -48,6 +48,7 @@ const (
 	NOTIFICATION_CHANNEL_CALL_CONNECTED = "call_connected"
 	NOTIFICATION_CHANNEL_CALL_CANCELLED = "call_cancelled"
 	NOTIFICATION_CHANNEL_CALL_HANDLED   = "call_handled"
+	NOTIFICATION_CHANNEL_CALL_MISSED    = "call_missed"
 )
 
 var DefaultNotifications = map[string]string{
@@ -89,6 +90,8 @@ var DefaultNotifications = map[string]string{
 	"notify_app_meeting_cancelled":                        "true",
 	"notify_email_channel_mention":                        "true",
 	"notify_app_channel_mention":                          "true",
+	"notify_app_call_missed":                              "true",
+	"notify_email_call_missed":                            "false",
 	"send_email_notifications":                            "immediately",
 }
 

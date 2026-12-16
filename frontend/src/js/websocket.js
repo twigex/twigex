@@ -256,6 +256,9 @@ export function handleEvent(msg) {
         case "call_handled":
             handleCallHandled(msg);
             break;
+        case "call_missed":
+            handleMissedCall(msg);
+            break;
         case "post":
             handlePost(msg);
             break;
@@ -397,6 +400,16 @@ function handleMeetingNotification(msg) {
     addToNotifications(msg.data.message);
 
     useMeetingsStore().loadMyMeetings();
+
+    sendDesktopNotification("chat", constructNotificationMessage(msg.data.message, true), {
+        app: "chat",
+        channel_id: msg.data.channel_id,
+        id: msg.data.message.id,
+    });
+}
+
+function handleMissedCall(msg) {
+    addToNotifications(msg.data.message);
 
     sendDesktopNotification("chat", constructNotificationMessage(msg.data.message, true), {
         app: "chat",

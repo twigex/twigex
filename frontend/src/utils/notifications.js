@@ -137,6 +137,10 @@ function constructProjectNotificationMessage(user, data, prefix) {
 function constructChatNotificationMessage(user, data, prefix) {
     const { notificationType, meetingTitle } = data.details;
 
+    if (notificationType === "call_missed") {
+        return missedCallMessage(user, prefix);
+    }
+
     const messageBuilder = notificationMessages[notificationType];
 
     if (!messageBuilder) {
@@ -150,4 +154,16 @@ function constructChatNotificationMessage(user, data, prefix) {
     }
 
     return message;
+}
+
+// The bell already shows the caller's name above the text, so only a desktop
+// popup, which has no name line, says who called.
+function missedCallMessage(user, prefix) {
+    if (!prefix) {
+        return t.value("notifications.message.call_missed");
+    }
+
+    const name = user.name + " " + user.lastname;
+
+    return t.value("notifications.message.call_missed_from", { name });
 }

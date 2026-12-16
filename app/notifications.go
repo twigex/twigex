@@ -55,6 +55,7 @@ var appNotifications = map[string]string{
 	model.NOTIFICATION_CHANNEL_MEETING_SCHEDULED:   "notify_app_meeting_scheduled",
 	model.NOTIFICATION_CHANNEL_MEETING_UPDATED:     "notify_app_meeting_updated",
 	model.NOTIFICATION_CHANNEL_MEETING_CANCELLED:   "notify_app_meeting_cancelled",
+	model.NOTIFICATION_CHANNEL_CALL_MISSED:         "notify_app_call_missed",
 	model.NOTIFICATION_CHANNEL_MENTION:             "notify_app_channel_mention",
 }
 
@@ -76,6 +77,7 @@ var emailNotifications = map[string]string{
 	model.NOTIFICATION_CHANNEL_MEETING_SCHEDULED:   "notify_email_meeting_scheduled",
 	model.NOTIFICATION_CHANNEL_MEETING_UPDATED:     "notify_email_meeting_updated",
 	model.NOTIFICATION_CHANNEL_MEETING_CANCELLED:   "notify_email_meeting_cancelled",
+	model.NOTIFICATION_CHANNEL_CALL_MISSED:         "notify_email_call_missed",
 	model.NOTIFICATION_CHANNEL_MENTION:             "notify_email_channel_mention",
 }
 
@@ -1448,6 +1450,7 @@ var notificationEmailSubjects = map[string]string{
 	model.NOTIFICATION_CHANNEL_MEETING_UPDATED:     "email.notification.subject.meeting_updated",
 	model.NOTIFICATION_CHANNEL_MEETING_CANCELLED:   "email.notification.subject.meeting_cancelled",
 	model.NOTIFICATION_CHANNEL_MENTION:             "email.notification.subject.post_mention",
+	model.NOTIFICATION_CHANNEL_CALL_MISSED:         "email.notification.subject.call_missed",
 }
 
 func notificationEmailSubject(locale string, notificationType string) string {
@@ -1539,7 +1542,8 @@ func (a *App) generateEmail(message model.NotificationMessage) error {
 		}
 
 	case model.AppChat:
-		if message.NotificationType == model.NOTIFICATION_CHANNEL_MENTION {
+		switch message.NotificationType {
+		case model.NOTIFICATION_CHANNEL_MENTION, model.NOTIFICATION_CHANNEL_CALL_MISSED:
 			link = *a.ConfigStore.Config.ServerSettings.SiteURL + "/chat/" + message.ItemID
 		}
 	}
@@ -2311,6 +2315,74 @@ func (a *App) NotifyCallCancelled(channelID, excludeUserID string) {
 	a.pushToChannelMembers(channelID, event, excludeUserID)
 }
 
+func (a *App) NotifyCallMissed(callerID, channelID string) {
+	caller, err := a.Store.User.Get(callerID)
+	if err != nil || caller == nil {
+		tlog.Errorw("Failed to load caller for missed call", "user_id", callerID, "error", err)
+		return
+	}
+
+	members, err := a.Store.Channels.GetMembers(channelID)
+	if err != nil {
+		tlog.Errorw("Failed to load channel members for missed call", "channel_id", channelID, "error", err)
+		return
+	}
+
+	for _, member := range members {
+		if member.UserID == callerID {
+			continue
+		}
+
+		a.notifyMissedCall(*caller, member.UserID, channelID)
+	}
+}
+
+func (a *App) notifyMissedCall(caller model.User, recipientID, channelID string) {
+	recipient := model.User{ID: recipientID}
+
+	appAllowed, emailAllowed := a.notificationAllowed(recipient, model.NOTIFICATION_CHANNEL_CALL_MISSED)
+	if !appAllowed && !emailAllowed {
+		return
+	}
+
+	details := map[string]any{
+		"app":              model.AppChat,
+		"notificationType": model.NOTIFICATION_CHANNEL_CALL_MISSED,
+		"channel_id":       channelID,
+	}
+
+	m, err := a.Store.Notifications.Create(caller, recipientID, model.AppChat, model.NOTIFICATION_CHANNEL_CALL_MISSED, channelID, details)
+	if err != nil {
+		tlog.Errorw("Failed to create missed call notification", "user_id", recipientID, "error", err)
+		return
+	}
+
+	if emailAllowed {
+		if err := a.generateEmail(*m); err != nil {
+			tlog.Errorw("Failed to email missed call notification", "user_id", recipientID, "error", err)
+		}
+	}
+
+	if !appAllowed {
+		return
+	}
+
+	event := model.WebsocketEvent{
+		Event: model.NOTIFICATION_CHANNEL_CALL_MISSED,
+		App:   model.AppChat,
+		Data: map[string]any{
+			"app":              model.AppChat,
+			"notificationType": model.NOTIFICATION_CHANNEL_CALL_MISSED,
+			"channel_id":       channelID,
+			"message":          m.ToMap(),
+		},
+	}
+
+	if err := a.sendPushNotifications(recipient, event); err != nil {
+		tlog.Errorw("Failed to push missed call notification", "user_id", recipientID, "error", err)
+	}
+}
+
 func (a *App) pushToChannelMembers(channelID string, event model.WebsocketEvent, excludeUserID string) {
 	members, err := a.Store.Channels.GetMembers(channelID)
 	if err != nil || members == nil {
@@ -2737,6 +2809,11 @@ func constructMessage(locale string, sender model.User, message model.Notificati
 		return i18n.Tf(locale, "email.notification.mention", map[string]any{
 			"sender":  sender.Name + " " + sender.LastName,
 			"channel": channelName,
+		})
+
+	case model.NOTIFICATION_CHANNEL_CALL_MISSED:
+		return i18n.Tf(locale, "email.notification.call_missed", map[string]any{
+			"sender": sender.Name + " " + sender.LastName,
 		})
 
 	case model.NOTIFICATION_PROJECT_INVITE:

@@ -654,6 +654,13 @@ function meetingNotifications() {
             app_key: "notify_app_meeting_cancelled",
         },
         {
+            text: t.value("settings.notifications.meeting_notification.call_missed"),
+            email: "",
+            app: "",
+            email_key: "notify_email_call_missed",
+            app_key: "notify_app_call_missed",
+        },
+        {
             text: t.value("settings.notifications.meeting_notification.mention"),
             email: "",
             app: "",
