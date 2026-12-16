@@ -2219,6 +2219,7 @@ func (a *App) expireDirectCall(channelID, callerID string) {
 	delete(a.directCalls.calls, channelID)
 	a.directCalls.mu.Unlock()
 	a.NotifyCallCancelled(channelID, "")
+	a.NotifyCallMissed(callerID, channelID)
 }
 
 // The two DM members are the access list, so there are no invitees, scheduling or email.
@@ -2320,11 +2321,16 @@ func (a *App) CancelDirectCall(ctx context.Context, user model.User, channelID s
 		return model.NewAppError("channel.not_direct", http.StatusBadRequest)
 	}
 
-	if _, ok := a.clearRinging(channelID); !ok {
+	caller, ok := a.clearRinging(channelID)
+	if !ok {
 		return nil
 	}
 
-	go a.NotifyCallCancelled(channelID, user.ID)
+	go func() {
+		a.NotifyCallCancelled(channelID, user.ID)
+		a.NotifyCallMissed(caller, channelID)
+	}()
+
 	return nil
 }
 

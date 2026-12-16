@@ -2080,6 +2080,10 @@
     "translation": "Jūs pieminēja tērzēšanā"
   },
   {
+    "id": "email.notification.subject.call_missed",
+    "translation": "Jums ir neatbildēts zvans"
+  },
+  {
     "id": "email.notification.subject.meeting_scheduled",
     "translation": "Ieplānota sapulce"
   },
@@ -2098,6 +2102,10 @@
   {
     "id": "email.notification.mention",
     "translation": "{{.sender}} pieminēja jūs kanālā \"{{.channel}}\"."
+  },
+  {
+    "id": "email.notification.call_missed",
+    "translation": "Neatbildēts zvans no {{.sender}}."
   },
   {
     "id": "email.registration.subject",

@@ -20,7 +20,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <p v-if="!actorless" class="text-sm font-semibold leading-6 text-gray-900">
                     <a class="hover:underline">{{ senderName }}</a>
                 </p>
-                <p class="mt-1 text-xs leading-5 text-gray-500">
+                <p
+                    v-if="missedCall"
+                    class="mt-1 flex items-center gap-x-1 text-xs font-medium leading-5 text-red-600"
+                >
+                    <PhoneArrowDownLeftIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {{ message(notification) }}
+                </p>
+                <p v-else class="mt-1 text-xs leading-5 text-gray-500">
                     {{ message(notification) }}
                 </p>
             </div>
@@ -87,7 +94,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { ref, computed } from "vue";
 import { Menu, MenuButton, MenuItems, MenuItem } from "@headlessui/vue";
-import { EllipsisVerticalIcon, UserCircleIcon } from "@heroicons/vue/20/solid";
+import {
+    EllipsisVerticalIcon,
+    PhoneArrowDownLeftIcon,
+    UserCircleIcon,
+} from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index";
 import UserAvatar from "@/components/UserAvatar.vue";
 import { useUser } from "@/composables/useUser";
@@ -129,6 +140,8 @@ const senderName = computed(() => {
 const actorless = computed(() =>
     actorlessNotifications.has(props.notification.details?.notificationType),
 );
+
+const missedCall = computed(() => props.notification.details?.notificationType === "call_missed");
 
 function message(notification) {
     return constructNotificationMessage(notification);

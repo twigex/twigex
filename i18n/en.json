@@ -2140,6 +2140,10 @@
     "translation": "You were mentioned in Chat"
   },
   {
+    "id": "email.notification.subject.call_missed",
+    "translation": "You missed a call"
+  },
+  {
     "id": "email.notification.subject.meeting_scheduled",
     "translation": "A meeting was scheduled"
   },
@@ -2158,6 +2162,10 @@
   {
     "id": "email.notification.mention",
     "translation": "{{.sender}} mentioned you in \"{{.channel}}\"."
+  },
+  {
+    "id": "email.notification.call_missed",
+    "translation": "Missed call from {{.sender}}."
   },
   {
     "id": "email.registration.subject",

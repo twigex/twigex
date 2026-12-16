@@ -2080,6 +2080,10 @@
     "translation": "Сізді чатта атап өтті"
   },
   {
+    "id": "email.notification.subject.call_missed",
+    "translation": "Сізде қабылданбаған қоңырау бар"
+  },
+  {
     "id": "email.notification.subject.meeting_scheduled",
     "translation": "Кездесу жоспарланды"
   },
@@ -2098,6 +2102,10 @@
   {
     "id": "email.notification.mention",
     "translation": "{{.sender}} сізді \"{{.channel}}\" арнасында атап өтті."
+  },
+  {
+    "id": "email.notification.call_missed",
+    "translation": "Қабылданбаған қоңырау: {{.sender}}."
   },
   {
     "id": "email.registration.subject",
