@@ -5,131 +5,151 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
     <li
-        class="flex p-3 my-1 rounded-md mr-2"
-        :class="notification.read_at != 0 ? 'hover:bg-gray-50' : 'bg-indigo-50 hover:bg-indigo-100'"
+        class="group relative flex cursor-pointer gap-x-3 rounded-md px-3 py-2.5 hover:bg-gray-50"
         @click="emits('notificationClicked')"
     >
-        <div class="flex-none">
-            <UserCircleIcon v-if="actorless" class="h-7 w-7 text-gray-400" />
-            <div v-else class="h-7 w-7">
+        <div class="flex-none pt-0.5">
+            <UserCircleIcon v-if="actorless" class="h-8 w-8 text-gray-400" />
+            <div v-else class="h-8 w-8">
                 <UserAvatar :user-id="notification.sender" />
             </div>
         </div>
-        <div class="flex flex-col justify-between flex-auto min-w-0 ml-4">
-            <div class="text-left">
-                <p v-if="!actorless" class="text-sm font-semibold leading-6 text-gray-900">
-                    <a class="hover:underline">{{ senderName }}</a>
-                </p>
-                <p
-                    v-if="missedCall"
-                    class="mt-1 flex items-center gap-x-1 text-xs font-medium leading-5 text-red-600"
-                >
-                    <PhoneArrowDownLeftIcon class="h-4 w-4 shrink-0" aria-hidden="true" />
-                    {{ message(notification) }}
-                </p>
-                <p v-else class="mt-1 text-xs leading-5 text-gray-500">
-                    {{ message(notification) }}
-                </p>
-            </div>
+
+        <div class="min-w-0 flex-auto">
+            <p
+                v-if="!actorless"
+                class="truncate text-sm leading-6"
+                :class="unread ? 'font-semibold text-gray-900' : 'font-medium text-gray-700'"
+            >
+                {{ senderName }}
+            </p>
+            <p
+                class="flex items-start gap-x-1.5 text-xs leading-5"
+                :class="missedCall ? 'font-medium text-red-600' : 'text-gray-600'"
+            >
+                <component
+                    :is="typeIcon"
+                    class="mt-0.5 h-4 w-4 shrink-0"
+                    :class="missedCall ? '' : 'text-gray-400'"
+                    aria-hidden="true"
+                />
+                <span class="line-clamp-2">{{ message }}</span>
+            </p>
         </div>
-        <div class="flex shrink-0 items-start gap-x-4">
-            <div class="hidden sm:flex sm:flex-col sm:items-end">
-                <p class="text-sm leading-6 text-gray-900">
-                    {{ useDateOperations().getDateAndTime(notification.created_at) }}
-                </p>
+
+        <div class="flex shrink-0 flex-col items-end gap-y-1.5 sm:min-w-14">
+            <time
+                class="whitespace-nowrap text-xs leading-6 text-gray-500 sm:group-hover:invisible sm:group-focus-within:invisible"
+                :title="fullDate"
+            >
+                {{ when }}
+            </time>
+            <span
+                v-if="unread"
+                class="h-2 w-2 rounded-full bg-indigo-600 sm:group-hover:invisible sm:group-focus-within:invisible"
+            >
+                <span class="sr-only">{{ t("notifications.unread") }}</span>
+            </span>
+
+            <div
+                class="flex items-center gap-x-1 sm:absolute sm:right-3 sm:top-2.5 sm:hidden sm:group-hover:flex sm:group-focus-within:flex"
+            >
+                <button
+                    v-if="unread"
+                    type="button"
+                    class="rounded p-1 text-gray-400 hover:bg-gray-200 hover:text-gray-700"
+                    :title="t('notifications.mark_as_read')"
+                    @click.stop="emits('notificationRead')"
+                >
+                    <span class="sr-only">{{ t("notifications.mark_as_read") }}</span>
+                    <CheckIcon class="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                    type="button"
+                    class="rounded p-1 text-gray-400 hover:bg-gray-200 hover:text-red-600"
+                    :title="t('common.button.delete')"
+                    @click.stop="emits('notificationDeleted')"
+                >
+                    <span class="sr-only">{{ t("common.button.delete") }}</span>
+                    <TrashIcon class="h-4 w-4" aria-hidden="true" />
+                </button>
             </div>
-        </div>
-        <div class="flex shrink-0 items-center px-2">
-            <Menu as="div" class="relative flex-none">
-                <MenuButton
-                    ref="reference"
-                    @click.stop
-                    class="-m-2.5 block p-2.5 text-gray-500 hover:text-gray-900"
-                >
-                    <span class="sr-only">{{ t("notifications.open_options") }}</span>
-                    <EllipsisVerticalIcon class="h-5 w-5" aria-hidden="true" />
-                </MenuButton>
-                <transition
-                    enter-active-class="transition ease-out duration-100"
-                    enter-from-class="transform opacity-0 scale-95"
-                    enter-to-class="transform opacity-100 scale-100"
-                    leave-active-class="transition ease-in duration-75"
-                    leave-from-class="transform opacity-100 scale-100"
-                    leave-to-class="transform opacity-0 scale-95"
-                >
-                    <MenuItems
-                        ref="floating"
-                        :style="floatingStyles"
-                        class="absolute right-0 z-10 mt-2 w-32 origin-top-right rounded-md bg-white py-2 shadow-lg ring-1 ring-gray-900/5 focus:outline-none"
-                    >
-                        <MenuItem v-slot="{ active }">
-                            <a
-                                href="#"
-                                :class="[
-                                    active ? 'bg-gray-50' : '',
-                                    'block px-3 py-1 text-sm leading-6 text-gray-900 text-left',
-                                ]"
-                                @click.stop="emits('notificationRead')"
-                                >{{ t("notifications.mark_as_read") }}
-                            </a>
-                        </MenuItem>
-                        <MenuItem v-slot="{ active }">
-                            <a
-                                href="#"
-                                :class="[
-                                    active ? 'bg-gray-50' : '',
-                                    'block px-3 py-1 text-sm leading-6 text-gray-900 text-left',
-                                ]"
-                                @click.stop="emits('notificationDeleted')"
-                                >{{ t("common.button.delete") }}</a
-                            >
-                        </MenuItem>
-                    </MenuItems>
-                </transition>
-            </Menu>
         </div>
     </li>
 </template>
 
 <script setup>
-import { ref, computed } from "vue";
-import { Menu, MenuButton, MenuItems, MenuItem } from "@headlessui/vue";
+import { computed } from "vue";
 import {
-    EllipsisVerticalIcon,
+    ArrowDownTrayIcon,
+    ArrowPathIcon,
+    ArrowUpTrayIcon,
+    ArrowUturnLeftIcon,
+    AtSymbolIcon,
+    BellIcon,
+    CalendarDaysIcon,
+    ChatBubbleLeftIcon,
+    CheckIcon,
+    DocumentPlusIcon,
+    LinkIcon,
+    PencilIcon,
     PhoneArrowDownLeftIcon,
+    PlusCircleIcon,
+    ShareIcon,
+    TrashIcon,
     UserCircleIcon,
+    UserPlusIcon,
+    XCircleIcon,
 } from "@heroicons/vue/20/solid";
-import { t } from "@/i18n/index";
+import { t, currentLocale } from "@/i18n/index";
 import UserAvatar from "@/components/UserAvatar.vue";
 import { useUser } from "@/composables/useUser";
+import { useUserStore } from "@/store/user";
 import useDateOperations from "@/composables/useDateOperations.js";
 import constructNotificationMessage, { actorlessNotifications } from "@/utils/notifications.js";
-import { useFloating, autoPlacement } from "@floating-ui/vue";
-import { autoUpdate } from "@floating-ui/dom";
+import { relativeTime } from "@/utils/relativeTime.js";
 
 const props = defineProps({
     notification: {
         type: Object,
         required: true,
     },
+    now: {
+        type: Number,
+        required: true,
+    },
 });
 
 const emits = defineEmits(["notificationClicked", "notificationRead", "notificationDeleted"]);
 
-const reference = ref(null);
-const floating = ref(null);
-const { floatingStyles } = useFloating(reference, floating, {
-    strategy: "absolute", // keeps it tied to the list item while scrolling
-    transform: false,
-    middleware: [
-        autoPlacement({
-            allowedPlacements: ["bottom-end", "bottom-start", "top-end", "top-start"],
-        }),
-    ],
-    whileElementsMounted: autoUpdate,
-});
+const typeIcons = {
+    file_create: DocumentPlusIcon,
+    file_share: ShareIcon,
+    file_upload: ArrowUpTrayIcon,
+    file_rename: PencilIcon,
+    file_delete: TrashIcon,
+    file_restore: ArrowUturnLeftIcon,
+    file_comment: ChatBubbleLeftIcon,
+    file_download: ArrowDownTrayIcon,
+    file_public_download: LinkIcon,
+    task_created: PlusCircleIcon,
+    task_assigned: UserPlusIcon,
+    task_status_changed: ArrowPathIcon,
+    task_comment: ChatBubbleLeftIcon,
+    task_deleted: TrashIcon,
+    project_invite: UserPlusIcon,
+    project_deleted: TrashIcon,
+    meeting_scheduled: CalendarDaysIcon,
+    meeting_updated: CalendarDaysIcon,
+    meeting_cancelled: XCircleIcon,
+    post_mention: AtSymbolIcon,
+    call_missed: PhoneArrowDownLeftIcon,
+};
 
+const userStore = useUserStore();
 const sender = useUser(() => props.notification.sender);
+
+const notificationType = computed(() => props.notification.details?.notificationType);
 
 const senderName = computed(() => {
     if (!sender.value) return "";
@@ -137,13 +157,19 @@ const senderName = computed(() => {
     return `${sender.value.name ?? ""} ${sender.value.lastname ?? ""}`.trim();
 });
 
-const actorless = computed(() =>
-    actorlessNotifications.has(props.notification.details?.notificationType),
+const actorless = computed(() => actorlessNotifications.has(notificationType.value));
+const missedCall = computed(() => notificationType.value === "call_missed");
+const unread = computed(() => !props.notification.read_at);
+const typeIcon = computed(() => typeIcons[notificationType.value] ?? BellIcon);
+const message = computed(() => constructNotificationMessage(props.notification));
+
+const when = computed(() =>
+    relativeTime(props.notification.created_at, {
+        now: props.now,
+        timeZone: userStore.getTimezone,
+        locale: currentLocale.value,
+    }),
 );
 
-const missedCall = computed(() => props.notification.details?.notificationType === "call_missed");
-
-function message(notification) {
-    return constructNotificationMessage(notification);
-}
+const fullDate = computed(() => useDateOperations().getDateAndTime(props.notification.created_at));
 </script>

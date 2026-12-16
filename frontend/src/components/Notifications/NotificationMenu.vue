@@ -34,54 +34,43 @@ SPDX-License-Identifier: AGPL-3.0-only
             <PopoverPanel
                 v-slot="{ close }"
                 ref="floating"
-                class="z-10 flex max-h-96"
+                class="z-10 flex"
                 :style="floatingStyles"
             >
                 <div
-                    class="w-screen max-w-md flex-auto rounded-md bg-white text-sm leading-6 shadow-lg ring-1 ring-gray-900/5"
+                    class="w-screen max-w-md flex-auto rounded-lg bg-white text-sm leading-6 shadow-lg ring-1 ring-gray-900/5"
                 >
-                    <div class="p-4">
-                        <div
-                            v-if="notificationStore.notifications.length > 0"
-                            class="flex flex-row mb-3 text-sm leading-6 justify-between"
+                    <div
+                        class="flex items-center justify-between border-b border-gray-100 px-4 py-3"
+                    >
+                        <h2 class="text-base font-semibold text-gray-900">
+                            {{ t("notifications.title") }}
+                        </h2>
+                        <button
+                            v-if="unreadCount() > 0"
+                            type="button"
+                            class="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+                            @click="markAllAsRead()"
                         >
-                            <label for="comments" class="font-medium text-gray-500">{{
-                                t("notifications.title")
-                            }}</label>
-                            <button
-                                @click="markAllAsRead()"
-                                type="button"
-                                class="rounded bg-indigo-600 px-2 py-1 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-                            >
-                                {{ t("notifications.mark_all_read") }}
-                            </button>
-                        </div>
-                        <ul
-                            v-if="notificationStore.notifications.length > 0"
-                            role="list"
-                            class="divide-y divide-gray-100 overflow-y-auto h-80"
-                        >
-                            <div
-                                v-for="notification in notificationStore.notifications"
-                                :key="notification.id"
-                            >
-                                <NotificationItem
-                                    :notification="notification"
-                                    @notificationClicked="onClicked(notification, close)"
-                                    @notificationRead="readNotification(notification)"
-                                    @notificationDeleted="deleteNotification(notification)"
-                                />
-                            </div>
-                        </ul>
-                        <div v-else class="text-center p-8">
-                            <BellIcon class="mx-auto h-12 w-12 text-gray-400" aria-hidden="true" />
-                            <h3 class="mt-2 text-sm font-semibold text-gray-900">
-                                {{ t("notifications.title") }}
-                            </h3>
-                            <p class="mt-1 text-sm text-gray-500">
-                                {{ t("notifications.empty") }}
-                            </p>
-                        </div>
+                            {{ t("notifications.mark_all_read") }}
+                        </button>
+                    </div>
+                    <div
+                        v-if="notificationStore.notifications.length > 0"
+                        class="max-h-[28rem] overflow-y-auto p-2"
+                    >
+                        <NotificationList
+                            :notifications="notificationStore.notifications"
+                            @clicked="onClicked($event, close)"
+                            @read="readNotification"
+                            @deleted="deleteNotification"
+                        />
+                    </div>
+                    <div v-else class="p-8 text-center">
+                        <BellIcon class="mx-auto h-10 w-10 text-gray-300" aria-hidden="true" />
+                        <p class="mt-2 text-sm text-gray-500">
+                            {{ t("notifications.empty") }}
+                        </p>
                     </div>
                 </div>
             </PopoverPanel>
@@ -132,50 +121,49 @@ SPDX-License-Identifier: AGPL-3.0-only
                             <DialogPanel
                                 class="relative transform overflow-hidden rounded-lg bg-white px-4 pt-5 pb-4 text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-sm sm:p-6"
                             >
-                                <div>
-                                    <div class="text-left sm:mt-5">
-                                        <div class="flex flex-row justify-between items-center">
-                                            <DialogTitle
-                                                as="h3"
-                                                class="text-base font-semibold text-gray-900"
-                                                >{{ t("notifications.title") }}</DialogTitle
-                                            >
-
-                                            <button
-                                                type="button"
-                                                class="rounded-md bg-white text-gray-400 hover:text-gray-500 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600"
-                                                @click="open = false"
-                                            >
-                                                <span class="sr-only">{{
-                                                    t("common.button.close")
-                                                }}</span>
-                                                <XMarkIcon class="size-6" aria-hidden="true" />
-                                            </button>
-                                        </div>
-
-                                        <div
-                                            class="mt-2 divide-y divide-gray-100 max-h-96 overflow-y-auto"
+                                <div class="flex items-center justify-between gap-x-3">
+                                    <DialogTitle
+                                        as="h3"
+                                        class="text-base font-semibold text-gray-900"
+                                    >
+                                        {{ t("notifications.title") }}
+                                    </DialogTitle>
+                                    <div class="flex items-center gap-x-3">
+                                        <button
+                                            v-if="unreadCount() > 0"
+                                            type="button"
+                                            class="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+                                            @click="markAllAsRead()"
                                         >
-                                            <div
-                                                v-for="notification in notificationStore.notifications"
-                                                :key="notification.id"
-                                            >
-                                                <NotificationItem
-                                                    :notification="notification"
-                                                    @notificationClicked="
-                                                        onClicked(notification, close)
-                                                    "
-                                                    @notificationRead="
-                                                        readNotification(notification)
-                                                    "
-                                                    @notificationDeleted="
-                                                        deleteNotification(notification)
-                                                    "
-                                                />
-                                            </div>
-                                        </div>
+                                            {{ t("notifications.mark_all_read") }}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="rounded-md bg-white text-gray-400 hover:text-gray-500 focus:outline-2 focus:outline-offset-2 focus:outline-indigo-600"
+                                            @click="open = false"
+                                        >
+                                            <span class="sr-only">{{
+                                                t("common.button.close")
+                                            }}</span>
+                                            <XMarkIcon class="size-6" aria-hidden="true" />
+                                        </button>
                                     </div>
                                 </div>
+
+                                <div
+                                    v-if="notificationStore.notifications.length > 0"
+                                    class="-mx-2 mt-3 max-h-[70vh] overflow-y-auto"
+                                >
+                                    <NotificationList
+                                        :notifications="notificationStore.notifications"
+                                        @clicked="onClicked($event)"
+                                        @read="readNotification"
+                                        @deleted="deleteNotification"
+                                    />
+                                </div>
+                                <p v-else class="py-8 text-center text-sm text-gray-500">
+                                    {{ t("notifications.empty") }}
+                                </p>
                             </DialogPanel>
                         </TransitionChild>
                     </div>
@@ -203,7 +191,7 @@ import { useNotificationsStore } from "@/store/notifications";
 import notificationService from "@/services/notificationService";
 import { useFloating } from "@floating-ui/vue";
 import useNotificationOperations from "@/composables/useNotifications.js";
-import NotificationItem from "./NotificationItem.vue";
+import NotificationList from "./NotificationList.vue";
 
 onMounted(() => {
     //add resize listener
