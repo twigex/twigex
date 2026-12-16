@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <!-- Sidebar component, swap this element with another sidebar if you like -->
         <div v-if="!mini" class="flex grow flex-col gap-y-5 overflow-y-auto bg-white pb-4">
             <nav class="flex flex-1 flex-col pt-2" aria-label="Sidebar">
-                <ul role="list" class="flex flex-1 flex-col gap-y-7">
+                <ul role="list" class="flex flex-1 flex-col gap-y-3">
                     <li>
                         <!-- Only needed to tell team chat apart from the agents below it. -->
                         <h2
@@ -20,8 +20,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <ul
                             role="list"
                             :class="[
-                                settingsStore.canUseAgents ? 'mt-3' : '',
-                                'flex flex-col gap-y-7',
+                                settingsStore.canUseAgents ? 'mt-2' : '',
+                                'flex flex-col gap-y-1',
                             ]"
                         >
                             <li v-if="meetingsStore.myMeetings.length">
@@ -42,7 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </li>
                         </ul>
                     </li>
-                    <li v-if="settingsStore.canUseAgents" class="border-t border-gray-200 pt-5">
+                    <li v-if="settingsStore.canUseAgents" class="border-t border-gray-200 pt-3">
                         <ChatNavigationAgents />
                     </li>
                 </ul>
