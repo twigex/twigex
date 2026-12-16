@@ -4,97 +4,81 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-    <Disclosure v-slot="{ open }" default-open>
-        <!-- Enter and Space on the buttons inside are stopped there: the
-             heading would otherwise take them to fold the section. -->
-        <DisclosureButton
-            as="div"
-            class="sticky top-0 z-10 flex w-full cursor-pointer items-center gap-x-1 rounded-md bg-white px-2 py-1 text-xs font-semibold leading-6 text-gray-400 hover:bg-gray-50 hover:text-gray-600"
-        >
-            <ChevronDownIcon
-                :class="[
-                    'h-3 w-3 shrink-0 transition-transform duration-200',
-                    open ? '' : '-rotate-90',
-                ]"
-                aria-hidden="true"
-            />
-            <span class="uppercase tracking-wide text-gray-500">
-                {{ t("agents.navigation.title") }}
-            </span>
+    <ChatNavigationSection
+        name="agents"
+        :title="t('agents.navigation.title')"
+        :icon="SparklesIcon"
+        :count="threads.length"
+    >
+        <template #title-extra>
             <AgentExperimentalBadge class="ml-1" />
-            <span class="flex-1" />
+        </template>
+        <template #actions>
             <button
-                v-if="open"
                 type="button"
                 :aria-label="t('agents.manage.title')"
                 :title="t('agents.manage.title')"
                 class="rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-indigo-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-                @click.stop="openManage"
-                @keydown.enter.stop
-                @keydown.space.stop
+                @click="openManage"
             >
                 <Cog6ToothIcon class="h-4 w-4" aria-hidden="true" />
             </button>
             <button
-                v-if="open"
                 type="button"
                 :aria-label="t('agents.navigation.new_thread')"
                 class="rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-indigo-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-                @click.stop="openNewThread"
-                @keydown.enter.stop
-                @keydown.space.stop
+                @click="openNewThread"
             >
                 <PlusIcon class="h-4 w-4" aria-hidden="true" />
             </button>
-        </DisclosureButton>
-        <DisclosurePanel>
-            <ul role="list" class="mt-2 space-y-1">
-                <li v-if="!threads.length" class="px-2 py-1.5 text-xs text-gray-400">
-                    {{ t("agents.navigation.no_threads") }}
-                </li>
-                <ChatNavigationAgentThread
-                    v-for="thread in threads"
-                    :key="thread.id"
-                    :thread="thread"
-                    :current="thread.id === route.params.threadId"
-                    :menu-items="threadMenuItems(thread)"
-                    @open="openThread(thread)"
-                    @select="(item) => item.action(thread)"
-                />
-            </ul>
+        </template>
 
-            <Disclosure v-if="archivedThreads.length" as="div" class="mt-2">
-                <DisclosureButton
-                    v-slot="{ open: archivedOpen }"
-                    as="div"
-                    class="flex w-full cursor-pointer items-center gap-x-1 rounded-md px-2 py-1 text-xs font-semibold leading-6 text-gray-400 hover:bg-gray-50 hover:text-gray-600"
-                >
-                    <ChevronDownIcon
-                        :class="[
-                            'h-3 w-3 shrink-0 transition-transform duration-200',
-                            archivedOpen ? '' : '-rotate-90',
-                        ]"
-                        aria-hidden="true"
+        <ul role="list" class="mt-2 space-y-1">
+            <li v-if="!threads.length" class="px-2 py-1.5 text-xs text-gray-400">
+                {{ t("agents.navigation.no_threads") }}
+            </li>
+            <ChatNavigationAgentThread
+                v-for="thread in threads"
+                :key="thread.id"
+                :thread="thread"
+                :current="thread.id === route.params.threadId"
+                :menu-items="threadMenuItems(thread)"
+                @open="openThread(thread)"
+                @select="(item) => item.action(thread)"
+            />
+        </ul>
+
+        <Disclosure v-if="archivedThreads.length" as="div" class="mt-2">
+            <DisclosureButton
+                v-slot="{ open: archivedOpen }"
+                as="div"
+                class="flex w-full cursor-pointer items-center gap-x-1 rounded-md px-2 py-1 text-xs font-semibold leading-6 text-gray-400 hover:bg-gray-50 hover:text-gray-600"
+            >
+                <ChevronDownIcon
+                    :class="[
+                        'h-3 w-3 shrink-0 transition-transform duration-200',
+                        archivedOpen ? '' : '-rotate-90',
+                    ]"
+                    aria-hidden="true"
+                />
+                <span>{{ t("agents.navigation.archived") }}</span>
+            </DisclosureButton>
+            <DisclosurePanel>
+                <ul role="list" class="mt-1 space-y-1">
+                    <ChatNavigationAgentThread
+                        v-for="thread in archivedThreads"
+                        :key="thread.id"
+                        :thread="thread"
+                        :current="thread.id === route.params.threadId"
+                        :menu-items="archivedMenuItems()"
+                        archived
+                        @open="openThread(thread)"
+                        @select="(item) => item.action(thread)"
                     />
-                    <span>{{ t("agents.navigation.archived") }}</span>
-                </DisclosureButton>
-                <DisclosurePanel>
-                    <ul role="list" class="mt-1 space-y-1">
-                        <ChatNavigationAgentThread
-                            v-for="thread in archivedThreads"
-                            :key="thread.id"
-                            :thread="thread"
-                            :current="thread.id === route.params.threadId"
-                            :menu-items="archivedMenuItems()"
-                            archived
-                            @open="openThread(thread)"
-                            @select="(item) => item.action(thread)"
-                        />
-                    </ul>
-                </DisclosurePanel>
-            </Disclosure>
-        </DisclosurePanel>
-    </Disclosure>
+                </ul>
+            </DisclosurePanel>
+        </Disclosure>
+    </ChatNavigationSection>
 
     <FormDialog
         :open="Boolean(renamingThread)"
@@ -133,7 +117,8 @@ import { useRoute, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import { Disclosure, DisclosureButton, DisclosurePanel } from "@headlessui/vue";
 import { Cog6ToothIcon, PlusIcon } from "@heroicons/vue/24/solid";
-import { ChevronDownIcon } from "@heroicons/vue/20/solid";
+import { ChevronDownIcon, SparklesIcon } from "@heroicons/vue/20/solid";
+import ChatNavigationSection from "@/components/Chat/Navigation/ChatNavigationSection.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FormDialog from "@/components/FormDialog.vue";
 import AgentExperimentalBadge from "@/components/Agents/AgentExperimentalBadge.vue";

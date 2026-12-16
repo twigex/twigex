@@ -169,7 +169,13 @@ export default function useChatOperations() {
             if (me.id != channel.channel_members[i].user_id) {
                 let user = userStore.getUserById(channel.channel_members[i].user_id);
 
-                return user ? user.name + `(${user.email})` : "";
+                if (!user) {
+                    return "";
+                }
+
+                const fullName = `${user.name ?? ""} ${user.lastname ?? ""}`.trim();
+
+                return fullName || user.username || user.email;
             }
         }
     };
