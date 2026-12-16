@@ -448,6 +448,19 @@ async function endDirectCall() {
     }
 }
 
+// LiveKit's own leave message often never gets out of a closing tab. LiveKit also closes
+// the call on beforeunload, so both events are caught, as phones may only fire pagehide.
+let endSentOnPageLeave = false;
+
+function endDirectCallOnPageLeave() {
+    if (endSentOnPageLeave || props.standalone || !isDirectCall.value || !meeting.value) {
+        return;
+    }
+
+    endSentOnPageLeave = true;
+    chatService.endCallOnPageLeave(meeting.value.channel_id).catch(() => {});
+}
+
 const promotableMembers = computed(() =>
     participants.value.filter(
         (p) => p.identity !== userStore.user?.id && !p.identity.startsWith("guest-"),
@@ -805,6 +818,9 @@ async function makeHost(participant) {
 }
 
 onMounted(async () => {
+    window.addEventListener("beforeunload", endDirectCallOnPageLeave);
+    window.addEventListener("pagehide", endDirectCallOnPageLeave);
+
     await initDevices();
 
     if (props.videoToken) {
@@ -836,6 +852,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+    window.removeEventListener("beforeunload", endDirectCallOnPageLeave);
+    window.removeEventListener("pagehide", endDirectCallOnPageLeave);
     clearTimeout(loadTimer);
     clearTimeout(hideControlsTimer);
     cleanupRoom();
