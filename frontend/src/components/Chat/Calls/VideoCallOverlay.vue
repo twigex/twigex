@@ -30,9 +30,9 @@ SPDX-License-Identifier: AGPL-3.0-only
             <div
                 v-show="channelStore.isMinimized"
                 id="video-minimized-root"
-                class="fixed w-40 h-28 bg-gray-800 text-white rounded-md shadow-lg cursor-move z-50 overflow-hidden"
+                class="fixed w-40 h-28 bg-gray-800 text-white rounded-md shadow-lg cursor-move z-50 overflow-hidden touch-none"
                 :style="{ top: position.y + 'px', left: position.x + 'px' }"
-                @mousedown="startDrag"
+                @pointerdown="startDrag"
             ></div>
         </div>
     </div>
@@ -119,8 +119,9 @@ const startDrag = (e) => {
     offsetX = e.clientX - position.value.x;
     offsetY = e.clientY - position.value.y;
 
-    document.addEventListener("mousemove", onDrag);
-    document.addEventListener("mouseup", stopDrag);
+    document.addEventListener("pointermove", onDrag);
+    document.addEventListener("pointerup", stopDrag);
+    document.addEventListener("pointercancel", stopDrag);
 };
 
 const onDrag = (e) => {
@@ -137,8 +138,9 @@ const onDrag = (e) => {
 
 const stopDrag = () => {
     isDragging = false;
-    document.removeEventListener("mousemove", onDrag);
-    document.removeEventListener("mouseup", stopDrag);
+    document.removeEventListener("pointermove", onDrag);
+    document.removeEventListener("pointerup", stopDrag);
+    document.removeEventListener("pointercancel", stopDrag);
 };
 
 const onResize = () => {
@@ -154,8 +156,9 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-    document.removeEventListener("mousemove", onDrag);
-    document.removeEventListener("mouseup", stopDrag);
+    document.removeEventListener("pointermove", onDrag);
+    document.removeEventListener("pointerup", stopDrag);
+    document.removeEventListener("pointercancel", stopDrag);
 
     window.removeEventListener("resize", onResize);
 });

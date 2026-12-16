@@ -7,47 +7,137 @@ SPDX-License-Identifier: AGPL-3.0-only
     <div ref="audioContainer" style="display: none"></div>
 
     <div v-if="loaded" class="flex flex-col h-full w-full bg-gray-950 relative">
-        <VideoCallStage
-            :room="room"
-            :participants="participants"
-            :active-speaker="activeSpeaker"
-            :shared-view="sharedView"
-            :settings="settings"
-            :guest-token="guestToken"
-            :participant-is-host="participantIsHost"
-            @share="addParticipantToShareQueue"
-            @stop-share="removeParticipantFromShareQueue"
-        />
-
-        <div aria-live="assertive" class="flex items-center justify-center px-4 py-4">
-            <VideoCallControls
-                v-if="room"
+        <template v-if="isPhone">
+            <VideoCallPhoneStage
+                :room="room"
+                :participants="participants"
+                :active-speaker="activeSpeaker"
+                :shared-view="sharedView"
                 :settings="settings"
-                :screen-sharing="localScreenSharing"
-                :video-on="videoOn"
-                :muted="muted"
-                :camera-devices="getCameraDevices()"
-                :audio-input-devices="getAudioInputDevices()"
-                :active-camera-device="activeCameraDevice"
-                :active-audio-device="activeAudioDevice"
-                :attach-camera-preview="attachCameraPreview"
-                :stop-camera-previews="stopCameraPreviews"
-                :is-host="isHost"
-                :standalone="standalone"
-                :is-direct-call="isDirectCall"
-                :promotable-members="promotableMembers"
-                @share-screen="shareScreen()"
-                @toggle-camera="disableCamera()"
-                @select-camera="setActiveCameraDevice"
-                @mute="muteAudio()"
-                @unmute="unmuteAudio()"
-                @select-microphone="setActiveAudioDevice"
-                @invite="showInviteDialog = true"
-                @make-host="makeHost"
-                @minimize="minimizeWindow()"
-                @leave="onLeaveClick()"
+                :guest-token="guestToken"
+                :participant-is-host="participantIsHost"
+                :layout="phoneLayout"
+                :landscape="isLandscape"
+                :bars-visible="controlsVisible"
+                @share="addParticipantToShareQueue"
+                @stop-share="removeParticipantFromShareQueue"
+                @tap="toggleControls"
             />
-        </div>
+
+            <transition
+                enter-active-class="transition-opacity duration-200"
+                enter-from-class="opacity-0"
+                leave-active-class="transition-opacity duration-200"
+                leave-to-class="opacity-0"
+            >
+                <div
+                    v-show="controlsVisible"
+                    class="absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/70 to-transparent px-3 pb-6 pt-[max(0.75rem,env(safe-area-inset-top))]"
+                >
+                    <VideoCallPhoneTopBar
+                        :title="callTitle"
+                        :started-at="joinedAt"
+                        :people-count="participants.length"
+                        :can-minimize="!standalone"
+                        :can-switch-layout="canSwitchLayout"
+                        :layout="phoneLayout"
+                        @minimize="minimizeWindow()"
+                        @switch-layout="onPhoneControl(switchPhoneLayout)"
+                        @people="openPeople"
+                    />
+                </div>
+            </transition>
+
+            <transition
+                enter-active-class="transition-opacity duration-200"
+                enter-from-class="opacity-0"
+                leave-active-class="transition-opacity duration-200"
+                leave-to-class="opacity-0"
+            >
+                <div
+                    v-show="controlsVisible"
+                    aria-live="assertive"
+                    class="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/80 to-transparent px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-10"
+                >
+                    <VideoCallPhoneControls
+                        v-if="room"
+                        :settings="settings"
+                        :video-on="videoOn"
+                        :muted="muted"
+                        :camera-devices="getCameraDevices()"
+                        :audio-input-devices="getAudioInputDevices()"
+                        :active-camera-device="activeCameraDevice"
+                        :active-audio-device="activeAudioDevice"
+                        :can-picture-in-picture="canPictureInPicture"
+                        @toggle-camera="onPhoneControl(disableCamera)"
+                        @flip-camera="onPhoneControl(flipCamera)"
+                        @select-camera="setActiveCameraDevice"
+                        @mute="onPhoneControl(muteAudio)"
+                        @unmute="onPhoneControl(unmuteAudio)"
+                        @select-microphone="setActiveAudioDevice"
+                        @picture-in-picture="enterPictureInPicture"
+                        @leave="onLeaveClick()"
+                        @sheet="onSheetChange"
+                    />
+                </div>
+            </transition>
+
+            <VideoCallPhonePeople
+                :open="peopleOpen"
+                :participants="participants"
+                :local-identity="room?.localParticipant?.identity ?? ''"
+                :participant-is-host="participantIsHost"
+                :can-make-host="isHost && !standalone"
+                :can-invite="isHost && !standalone && !isDirectCall"
+                @close="closePeople"
+                @invite="inviteFromPeople"
+                @make-host="makeHost"
+            />
+        </template>
+
+        <template v-else>
+            <VideoCallStage
+                :room="room"
+                :participants="participants"
+                :active-speaker="activeSpeaker"
+                :shared-view="sharedView"
+                :settings="settings"
+                :guest-token="guestToken"
+                :participant-is-host="participantIsHost"
+                @share="addParticipantToShareQueue"
+                @stop-share="removeParticipantFromShareQueue"
+            />
+
+            <div aria-live="assertive" class="flex items-center justify-center px-4 py-4">
+                <VideoCallControls
+                    v-if="room"
+                    :settings="settings"
+                    :screen-sharing="localScreenSharing"
+                    :video-on="videoOn"
+                    :muted="muted"
+                    :camera-devices="getCameraDevices()"
+                    :audio-input-devices="getAudioInputDevices()"
+                    :active-camera-device="activeCameraDevice"
+                    :active-audio-device="activeAudioDevice"
+                    :attach-camera-preview="attachCameraPreview"
+                    :stop-camera-previews="stopCameraPreviews"
+                    :is-host="isHost"
+                    :standalone="standalone"
+                    :is-direct-call="isDirectCall"
+                    :promotable-members="promotableMembers"
+                    @share-screen="shareScreen()"
+                    @toggle-camera="disableCamera()"
+                    @select-camera="setActiveCameraDevice"
+                    @mute="muteAudio()"
+                    @unmute="unmuteAudio()"
+                    @select-microphone="setActiveAudioDevice"
+                    @invite="showInviteDialog = true"
+                    @make-host="makeHost"
+                    @minimize="minimizeWindow()"
+                    @leave="onLeaveClick()"
+                />
+            </div>
+        </template>
 
         <GuestInviteDialog
             v-if="showInviteDialog && !standalone && meeting"
@@ -70,6 +160,10 @@ import { ref, shallowRef, onMounted, onUnmounted, computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import VideoCallStage from "@/components/Chat/Calls/VideoCallStage.vue";
 import VideoCallControls from "@/components/Chat/Calls/VideoCallControls.vue";
+import VideoCallPhoneStage from "@/components/Chat/Calls/VideoCallPhoneStage.vue";
+import VideoCallPhoneControls from "@/components/Chat/Calls/VideoCallPhoneControls.vue";
+import VideoCallPhoneTopBar from "@/components/Chat/Calls/VideoCallPhoneTopBar.vue";
+import VideoCallPhonePeople from "@/components/Chat/Calls/VideoCallPhonePeople.vue";
 import VideoCallLeaveDialog from "@/components/Chat/Calls/VideoCallLeaveDialog.vue";
 import GuestInviteDialog from "@/components/Chat/Meetings/GuestInviteDialog.vue";
 import { useSettingsStore } from "@/store/settings";
@@ -80,6 +174,8 @@ import { useAlertStore } from "@/store/alerts";
 import { useCallsStore } from "@/store/calls";
 import { useCallMedia } from "@/composables/chat/useCallMedia";
 import { useScreenShareQueue } from "@/composables/chat/useScreenShareQueue";
+import { useMediaQuery } from "@/composables/useMediaQuery";
+import { useScreenWakeLock } from "@/composables/useScreenWakeLock";
 import { t } from "@/i18n";
 import { Room, RoomEvent, VideoPresets, ScreenSharePresets, Track } from "livekit-client";
 
@@ -177,6 +273,147 @@ const localScreenSharing = computed(() => {
 
 const loaded = ref(false);
 const audioContainer = ref(null);
+
+const CONTROLS_HIDE_DELAY = 4000;
+
+// A phone turned sideways is wider than the breakpoint, so a short touch screen counts too.
+const isPhone = useMediaQuery("(max-width: 639px), (max-height: 500px) and (pointer: coarse)");
+const isLandscape = useMediaQuery("(orientation: landscape)");
+const controlsVisible = ref(true);
+const joinedAt = ref(Date.now());
+const phoneLayout = ref("grid");
+const peopleOpen = ref(false);
+let hideControlsTimer = null;
+let sheetOpen = false;
+
+useScreenWakeLock(computed(() => isPhone.value && loaded.value));
+
+function scheduleHideControls() {
+    clearTimeout(hideControlsTimer);
+
+    if (sheetOpen) {
+        return;
+    }
+
+    hideControlsTimer = setTimeout(() => {
+        controlsVisible.value = false;
+    }, CONTROLS_HIDE_DELAY);
+}
+
+function toggleControls() {
+    controlsVisible.value = !controlsVisible.value;
+
+    if (controlsVisible.value) {
+        scheduleHideControls();
+    }
+}
+
+function onPhoneControl(action) {
+    action();
+    scheduleHideControls();
+}
+
+function onSheetChange(open) {
+    sheetOpen = open;
+    controlsVisible.value = true;
+    scheduleHideControls();
+}
+
+function openPeople() {
+    peopleOpen.value = true;
+    onSheetChange(true);
+}
+
+function closePeople() {
+    peopleOpen.value = false;
+    onSheetChange(false);
+}
+
+function inviteFromPeople() {
+    closePeople();
+    showInviteDialog.value = true;
+}
+
+const canSwitchLayout = computed(() => participants.value.length >= 3 && !sharedView.value);
+
+function switchPhoneLayout() {
+    if (phoneLayout.value === "grid") {
+        phoneLayout.value = "speaker";
+    } else {
+        phoneLayout.value = "grid";
+    }
+}
+
+const callTitle = computed(() => {
+    if (isDirectCall.value) {
+        const localIdentity = room.value?.localParticipant?.identity;
+        const otherPerson = participants.value.find(
+            (participant) => participant.identity !== localIdentity,
+        );
+
+        if (otherPerson) {
+            return otherPerson.name || otherPerson.identity;
+        }
+    }
+
+    return meeting.value?.title ?? "";
+});
+
+const canPictureInPicture = computed(
+    () => Boolean(document.pictureInPictureEnabled) && participants.value.length > 1,
+);
+
+async function enterPictureInPicture() {
+    const localIdentity = room.value?.localParticipant?.identity;
+    const speaker = activeSpeaker.value;
+    const remoteSpeaker = speaker && speaker.identity !== localIdentity ? speaker : null;
+    const firstRemote = participants.value.find(
+        (participant) => participant.identity !== localIdentity,
+    );
+    const target = remoteSpeaker ?? firstRemote;
+    const videoElement = target ? document.getElementById(target.identity) : null;
+
+    if (!videoElement?.requestPictureInPicture) {
+        return;
+    }
+
+    try {
+        await videoElement.requestPictureInPicture();
+    } catch (error) {
+        console.error("Error opening picture in picture:", error);
+    }
+}
+
+// A call joined without the lobby never picks a camera, so read the one in use from its track.
+function currentCameraId() {
+    if (activeCameraDevice.value) {
+        return activeCameraDevice.value.deviceId;
+    }
+
+    const cameraPublication = room.value?.localParticipant?.getTrackPublication(
+        Track.Source.Camera,
+    );
+
+    return cameraPublication?.track?.mediaStreamTrack?.getSettings().deviceId;
+}
+
+function flipCamera() {
+    const cameras = getCameraDevices();
+    const currentId = currentCameraId();
+    const currentIndex = cameras.findIndex((camera) => camera.deviceId === currentId);
+    const nextCamera = cameras[(currentIndex + 1) % cameras.length];
+
+    if (nextCamera) {
+        setActiveCameraDevice(nextCamera);
+    }
+}
+
+watch(loaded, (isLoaded) => {
+    if (isLoaded) {
+        joinedAt.value = Date.now();
+        scheduleHideControls();
+    }
+});
 const audioTracks = new Map();
 const showInviteDialog = ref(false);
 
@@ -600,6 +837,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
     clearTimeout(loadTimer);
+    clearTimeout(hideControlsTimer);
     cleanupRoom();
 });
 </script>

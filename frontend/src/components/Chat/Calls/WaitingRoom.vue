@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </TransitionChild>
 
             <div class="fixed inset-0 z-10 w-screen overflow-y-auto">
-                <div class="flex min-h-full items-center justify-center p-4 sm:p-6">
+                <div class="flex min-h-full items-stretch justify-center sm:items-center sm:p-6">
                     <TransitionChild
                         as="template"
                         enter="ease-out duration-300"
@@ -30,7 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         leave-to="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
                     >
                         <DialogPanel
-                            class="relative w-full max-w-3xl transform overflow-hidden rounded-xl bg-white shadow-xl transition-all"
+                            class="relative flex w-full max-w-3xl transform flex-col bg-white shadow-xl transition-all sm:overflow-hidden sm:rounded-xl"
                         >
                             <!-- Header -->
                             <div class="border-b border-gray-200 px-6 py-5">
@@ -61,11 +61,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </div>
 
                             <!-- Body -->
-                            <div class="grid grid-cols-1 gap-8 p-6 lg:grid-cols-2">
+                            <div class="grid flex-1 grid-cols-1 gap-8 p-6 lg:grid-cols-2">
                                 <!-- Left: Video preview -->
                                 <div class="space-y-4">
                                     <div
-                                        class="relative w-full h-[258px] overflow-hidden rounded-xl bg-gray-100 ring-1 ring-gray-200"
+                                        class="relative w-full h-[40vh] overflow-hidden rounded-xl bg-gray-100 ring-1 ring-gray-200 sm:h-[258px]"
                                     >
                                         <video
                                             ref="videoPreview"
@@ -407,13 +407,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
                             <!-- Footer -->
                             <div
-                                class="flex flex-row-reverse gap-3 border-t border-gray-200 px-6 py-4"
+                                class="sticky bottom-0 flex flex-row-reverse gap-3 border-t border-gray-200 bg-white px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:static sm:pb-4"
                             >
                                 <button
                                     type="button"
                                     @click="joinCall"
                                     :disabled="!settingsLoaded"
-                                    class="inline-flex items-center justify-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
+                                    class="inline-flex flex-1 items-center justify-center gap-2 rounded-md bg-indigo-600 px-4 py-3 text-sm sm:flex-none sm:py-2 font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <svg
                                         v-if="!settingsLoaded"
@@ -447,7 +447,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <button
                                     type="button"
                                     @click="handleCancel"
-                                    class="inline-flex items-center justify-center rounded-md bg-white px-4 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50"
+                                    class="inline-flex flex-1 items-center justify-center rounded-md bg-white px-4 py-3 text-sm font-semibold text-gray-900 sm:flex-none sm:py-2 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50"
                                 >
                                     {{ t("meetings.waiting_room.cancel") }}
                                 </button>

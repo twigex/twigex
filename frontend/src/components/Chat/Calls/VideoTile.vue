@@ -30,7 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :class="{
                 'border-transparent': !speaking,
                 'border-indigo-500 ring-2 ring-indigo-500/40': speaking,
-                'w-48 h-48': !props.compact,
+                'h-24 w-24 sm:h-48 sm:w-48': !props.compact,
                 'w-20 h-20': props.compact,
             }"
             :src="photoSrc"
@@ -47,7 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 {
                     'border-transparent': !speaking,
                     'border-indigo-500 ring-2 ring-indigo-500/40': speaking,
-                    'w-48 h-48': !props.compact,
+                    'h-24 w-24 sm:h-48 sm:w-48': !props.compact,
                     'w-20 h-20': props.compact,
                 },
             ]"
@@ -73,25 +73,26 @@ SPDX-License-Identifier: AGPL-3.0-only
             :class="{
                 'border-transparent': !speaking,
                 'border-indigo-500 ring-2 ring-indigo-500/40': speaking,
-                'w-48 h-48': !props.compact,
+                'h-24 w-24 sm:h-48 sm:w-48': !props.compact,
                 'w-20 h-20': props.compact,
             }"
         >
             <UserIcon
-                :class="props.compact ? 'w-10 h-10' : 'w-24 h-24'"
+                :class="props.compact ? 'w-10 h-10' : 'h-12 w-12 sm:h-24 sm:w-24'"
                 class="text-gray-300"
                 aria-hidden="true"
             />
         </div>
 
         <div
-            v-if="!props.compact"
+            v-if="!props.compact && !props.hideLabels"
             class="absolute bottom-0 inset-x-0 flex items-end justify-between px-2.5 py-2 bg-gradient-to-t from-black/70 to-transparent"
         >
             <div
                 class="flex items-center gap-1.5 bg-black/50 backdrop-blur-sm rounded-lg px-2 py-1"
             >
                 <WifiIcon
+                    v-if="!props.fewIcons || !isConnected"
                     class="w-4 h-4"
                     :class="isConnected ? 'text-green-400' : 'text-red-400'"
                 />
@@ -102,21 +103,21 @@ SPDX-License-Identifier: AGPL-3.0-only
                         class="w-4 h-4 text-red-400 absolute inset-0 -rotate-[20deg] scale-x-[-1]"
                     />
                 </div>
-                <VideoCameraIcon v-if="!camMuted" class="w-4 h-4 text-white" />
+                <VideoCameraIcon v-if="!camMuted && !props.fewIcons" class="w-4 h-4 text-white" />
                 <VideoCameraSlashIcon v-if="camMuted" class="w-4 h-4 text-red-400" />
                 <ComputerDesktopIcon v-if="isScreenSharing" class="w-4 h-4 text-blue-400" />
                 <SpeakerWaveIcon v-if="speaking" class="w-4 h-4 text-indigo-400 animate-pulse" />
             </div>
 
             <div
-                class="flex items-center gap-1 bg-black/50 backdrop-blur-sm rounded-lg px-2.5 py-1 text-white text-sm font-medium"
+                class="ml-2 flex min-w-0 items-center gap-1 bg-black/50 backdrop-blur-sm rounded-lg px-2.5 py-1 text-white text-sm font-medium"
             >
                 <StarIcon
                     v-if="props.isHost"
                     class="h-3.5 w-3.5 shrink-0 text-amber-400"
                     title="Host"
                 />
-                <span>
+                <span class="truncate">
                     {{ displayName }}
                 </span>
             </div>
@@ -177,6 +178,16 @@ const props = defineProps({
     },
 
     isHost: {
+        type: Boolean,
+        default: false,
+    },
+
+    fewIcons: {
+        type: Boolean,
+        default: false,
+    },
+
+    hideLabels: {
         type: Boolean,
         default: false,
     },
