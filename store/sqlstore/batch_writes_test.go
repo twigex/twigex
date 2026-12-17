@@ -143,6 +143,43 @@ func TestPreferencesUpdateWritesEveryRow(t *testing.T) {
 	}
 }
 
+func TestPreferencesDeleteForUsersLeavesOtherRows(t *testing.T) {
+	db := requireDB(t)
+	cleanTables(t, "preferences")
+	repo := &preferencesRepository{Db: db}
+
+	first, second, outsider := model.NewID(), model.NewID(), model.NewID()
+	channel, otherChannel := model.NewID(), model.NewID()
+	category := model.PreferencesCategoryDirectChannelShow
+
+	prefs := []model.Preference{
+		{UserID: first, Category: category, Name: channel, Value: "false"},
+		{UserID: second, Category: category, Name: channel, Value: "false"},
+		{UserID: outsider, Category: category, Name: channel, Value: "false"},
+		{UserID: first, Category: category, Name: otherChannel, Value: "false"},
+		{UserID: first, Category: "chat", Name: channel, Value: "on"},
+	}
+	if err := repo.Update(prefs); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	if err := repo.DeleteForUsers(category, channel, []string{first, second}); err != nil {
+		t.Fatalf("DeleteForUsers: %v", err)
+	}
+
+	var n int
+	if err := db.QueryRow("SELECT COUNT(*) FROM preferences").Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 3 {
+		t.Errorf("got %d rows left, want 3 (outsider, other channel, other category)", n)
+	}
+
+	if err := repo.DeleteForUsers(category, channel, nil); err != nil {
+		t.Errorf("empty user list: %v", err)
+	}
+}
+
 func TestBatchedInsertsWriteEveryRow(t *testing.T) {
 	db := requireDB(t)
 

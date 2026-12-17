@@ -232,6 +232,7 @@
     "channels.navigation.direct_messages": "Тікелей хабарламалар",
     "channels.navigation.archived": "Мұрағатталған арналар",
     "channels.navigation.no_direct_messages": "Әзірге тікелей хабарламалар жоқ",
+    "channels.navigation.close_conversation": "Сөйлесуді жабу",
     "channels.navigation.add_channels": "Арналар қосу",
     "channels.navigation.menu.create_channel": "Арна жасау",
     "channels.navigation.menu.browse_channels": "Арналарды шолу",

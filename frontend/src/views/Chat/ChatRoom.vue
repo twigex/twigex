@@ -92,7 +92,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { t } from "@/i18n/index.js";
 
-import { ref, onMounted } from "vue";
+import { ref, onMounted, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import ChatDetails from "@/components/Chat/Sidebar/ChatDetails.vue";
 import MobileDetails from "@/components/Chat/Sidebar/MobileDetails.vue";
@@ -107,16 +107,25 @@ import {
 } from "@heroicons/vue/24/outline";
 import { usePermissions } from "@/composables/usePermissions";
 import chatService from "@/services/chatService";
+import userService from "@/services/userService";
 import useChatOperations from "@/composables/chat/useChatOperations";
+import { useChatNavigation } from "@/composables/chat/useChatNavigation";
 import { useChannelsStore } from "@/store/channels";
+import { useUserStore } from "@/store/user";
 import { LAST_VIEWED_CHANNEL } from "@/constants/channels.js";
 const { addUser, addGroups } = useChatOperations();
+const { isChannelListed, showDirectMessage } = useChatNavigation();
 
 const route = useRoute();
 const router = useRouter();
 const { can } = usePermissions();
 const channelsStore = useChannelsStore();
+const userStore = useUserStore();
 const loaded = ref(false);
+
+watchEffect(() => {
+    showDirectMessage(channelsStore.currentChannel);
+});
 
 function addUserToChannel(user) {
     addUser(user, channelsStore.addUserDialog.channel);
@@ -130,8 +139,22 @@ function addGroupsToChannel(groups) {
     channelsStore.closeAddUserDialog();
 }
 
+// Closed DMs are read from the preferences, so they must be in before a channel is picked.
+function loadPreferences() {
+    if (userStore.preferences) {
+        return Promise.resolve();
+    }
+
+    return userService
+        .preferences()
+        .then((response) => {
+            userStore.setPreferences(response.data);
+        })
+        .catch(() => {});
+}
+
 onMounted(() => {
-    chatService.getChannels().then((response) => {
+    Promise.all([chatService.getChannels(), loadPreferences()]).then(([response]) => {
         // Use the channels this request returned rather than waiting to see
         // whether another one has landed. setChannels merges, so arriving
         // after Main's identical fetch is harmless.
@@ -139,6 +162,9 @@ onMounted(() => {
 
         if (route.params.chatId == undefined || route.params.chatId == "") {
             if (channelsStore.channels.length > 0) {
+                const firstChannel =
+                    channelsStore.channels.find(isChannelListed) ?? channelsStore.channels[0];
+
                 const lastViewed = localStorage.getItem(LAST_VIEWED_CHANNEL);
 
                 if (lastViewed) {
@@ -151,17 +177,17 @@ onMounted(() => {
                             params: { chatId: lastChannel.id },
                         });
                     } else {
-                        channelsStore.setCurrentChannel(channelsStore.channels[0]);
+                        channelsStore.setCurrentChannel(firstChannel);
                         router.push({
                             name: "chat",
-                            params: { chatId: channelsStore.channels[0].id },
+                            params: { chatId: firstChannel.id },
                         });
                     }
                 } else {
-                    channelsStore.setCurrentChannel(channelsStore.channels[0]);
+                    channelsStore.setCurrentChannel(firstChannel);
                     router.push({
                         name: "chat",
-                        params: { chatId: channelsStore.channels[0].id },
+                        params: { chatId: firstChannel.id },
                     });
                 }
             }

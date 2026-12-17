@@ -56,6 +56,25 @@ func (m *preferencesRepository) GetNotifications(userID, category string) ([]mod
 	return m.scanPreferences(rows)
 }
 
+func (m *preferencesRepository) DeleteForUsers(category, name string, userIDs []string) error {
+	if len(userIDs) == 0 {
+		return nil
+	}
+
+	args := make([]any, 0, len(userIDs)+2)
+	args = append(args, category, name)
+	for _, userID := range userIDs {
+		args = append(args, userID)
+	}
+
+	_, err := m.Db.Exec(
+		"DELETE FROM preferences WHERE category=? AND name=? AND user_id IN ("+sqlPlaceholders(len(userIDs))+")",
+		args...,
+	)
+
+	return err
+}
+
 func (m *preferencesRepository) Update(preferences []model.Preference) error {
 	if len(preferences) == 0 {
 		return nil

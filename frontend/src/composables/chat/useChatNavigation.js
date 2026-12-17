@@ -6,6 +6,8 @@ import { useRouter, useRoute } from "vue-router";
 import { useUserStore } from "@/store/user";
 import { useChannelsStore } from "@/store/channels";
 import useChatOperations from "@/composables/chat/useChatOperations";
+import chatService from "@/services/chatService";
+import userService from "@/services/userService";
 
 export function useChatNavigation() {
     const router = useRouter();
@@ -27,7 +29,7 @@ export function useChatNavigation() {
 
     const dmsUnreadCount = computed(() =>
         channelsStore.channels
-            .filter((c) => c.type === "D")
+            .filter((c) => c.type === "D" && isChannelListed(c))
             .reduce(
                 (sum, c) => sum + channelsStore.getChannelUnreadPosts(c.id, userStore.user.id),
                 0,
@@ -47,9 +49,54 @@ export function useChatNavigation() {
             .sort((a, b) => (a.displayname || "").localeCompare(b.displayname || "")),
     );
 
+    function isChannelListed(channel) {
+        if (channel.type !== "D") {
+            return true;
+        }
+
+        return !userStore.isDirectChannelHidden(channel.id);
+    }
+
+    function setDirectMessageShown(channel, shown) {
+        userStore.setDirectChannelShown(channel.id, shown);
+
+        const preference = {
+            user_id: userStore.user.id,
+            category: "direct_channel_show",
+            name: channel.id,
+            value: String(shown),
+        };
+
+        return userService.updatePreferences({ preferences: [preference] });
+    }
+
+    function showDirectMessage(channel) {
+        if (channel?.type !== "D" || isChannelListed(channel)) {
+            return;
+        }
+
+        setDirectMessageShown(channel, true);
+    }
+
+    function closeDirectMessage(channel) {
+        setDirectMessageShown(channel, false);
+
+        if (channelsStore.currentChannel?.id !== channel.id) {
+            return;
+        }
+
+        const nextChannel = channelsStore.channels.find(
+            (candidate) => candidate.id !== channel.id && isChannelListed(candidate),
+        );
+
+        if (nextChannel) {
+            openChannel(nextChannel);
+        }
+    }
+
     const directMessages = computed(() =>
         channelsStore.channels
-            .filter((c) => c.type === "D")
+            .filter((c) => c.type === "D" && isChannelListed(c))
             .sort((a, b) => (b.last_post || 0) - (a.last_post || 0)),
     );
 
@@ -88,6 +135,51 @@ export function useChatNavigation() {
         router.push({ name: "chat", params: { chatId: channel.id } });
     }
 
+    function findDirectMessageWith(userId) {
+        return channelsStore.channels.find(
+            (channel) =>
+                channel.type === "D" &&
+                channel.channel_members?.some((member) => member.user_id === userId),
+        );
+    }
+
+    async function openDirectMessageWith(userId, name) {
+        const existing = findDirectMessageWith(userId);
+
+        if (existing) {
+            openChannel(existing);
+
+            return;
+        }
+
+        try {
+            const response = await chatService.createChannel({
+                type: "direct",
+                name,
+                description: "",
+                user: userId,
+            });
+
+            channelsStore.setChannels([response.data]);
+            openChannel(response.data);
+        } catch (error) {
+            // Someone else may have started this DM without this client having loaded it yet.
+            if (error.response?.status !== 409) {
+                return;
+            }
+
+            const response = await chatService.getChannels();
+
+            channelsStore.setChannels(response.data);
+
+            const channel = findDirectMessageWith(userId);
+
+            if (channel) {
+                openChannel(channel);
+            }
+        }
+    }
+
     function getDirectChannelUser(channel) {
         let me = userStore.user;
 
@@ -118,6 +210,10 @@ export function useChatNavigation() {
         rowActive,
         openMeetingPage,
         openChannel,
+        openDirectMessageWith,
+        isChannelListed,
+        showDirectMessage,
+        closeDirectMessage,
         getDirectChannelUser,
         getChannelName,
     };

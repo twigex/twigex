@@ -7,6 +7,9 @@ const (
 	PreferencesCategoryDisplay              = "display_settings"
 	PreferencesCategoryDefaultNotifications = "default_notifications"
 	PreferencesCategoryNotifications        = "notifications"
+
+	// Name is the channel ID. "false" hides the DM, and a DM with no row is shown.
+	PreferencesCategoryDirectChannelShow = "direct_channel_show"
 )
 
 type Preference struct {
@@ -18,6 +21,7 @@ type Preference struct {
 }
 
 type Preferences struct {
-	DisplaySettings []Preference
-	Notifications   []Preference
+	DisplaySettings   []Preference
+	Notifications     []Preference
+	DirectChannelShow []Preference
 }

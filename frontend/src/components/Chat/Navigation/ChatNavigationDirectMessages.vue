@@ -66,12 +66,53 @@ SPDX-License-Identifier: AGPL-3.0-only
 
                         <span
                             v-if="unreadByChannel[item.id] > 0"
-                            class="flex items-center justify-center whitespace-nowrap rounded-full bg-red-500 px-1.5 text-center text-xs font-medium leading-5 text-white"
+                            class="group-hover:hidden flex items-center justify-center whitespace-nowrap rounded-full bg-red-500 px-1.5 text-center text-xs font-medium leading-5 text-white"
                             aria-hidden="true"
                         >
                             {{ unreadByChannel[item.id] > 99 ? "99+" : unreadByChannel[item.id] }}
                         </span>
                     </div>
+
+                    <Menu as="div" class="relative text-left hidden group-hover:block">
+                        <div>
+                            <MenuButton
+                                @click.stop
+                                class="flex items-center rounded-full bg-gray-100 text-gray-400 hover:text-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:ring-offset-gray-100"
+                            >
+                                <EllipsisVerticalIcon class="size-5" aria-hidden="true" />
+                            </MenuButton>
+                        </div>
+
+                        <transition
+                            enter-active-class="transition ease-out duration-100"
+                            enter-from-class="transform opacity-0 scale-95"
+                            enter-to-class="transform opacity-100 scale-100"
+                            leave-active-class="transition ease-in duration-75"
+                            leave-from-class="transform opacity-100 scale-100"
+                            leave-to-class="transform opacity-0 scale-95"
+                        >
+                            <MenuItems
+                                class="absolute right-0 z-20 mt-2 w-56 origin-top-right rounded-md bg-white shadow-lg ring-1 ring-black/5 focus:outline-none"
+                            >
+                                <div class="py-1">
+                                    <MenuItem
+                                        v-slot="{ active }"
+                                        @click.stop="closeDirectMessage(item)"
+                                    >
+                                        <a
+                                            :class="[
+                                                active
+                                                    ? 'bg-gray-100 text-gray-600 outline-none'
+                                                    : 'text-gray-700',
+                                                'block px-4 py-2 text-sm font-normal',
+                                            ]"
+                                            >{{ t("channels.navigation.close_conversation") }}</a
+                                        >
+                                    </MenuItem>
+                                </div>
+                            </MenuItems>
+                        </transition>
+                    </Menu>
                 </a>
             </li>
         </ul>
@@ -85,19 +126,19 @@ import { ref } from "vue";
 import NewMessageDialog from "@/components/Chat/Dialogs/NewMessageDialog.vue";
 import ChatNavigationSection from "@/components/Chat/Navigation/ChatNavigationSection.vue";
 import UserAvatar from "@/components/UserAvatar.vue";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/vue";
 import { PlusIcon } from "@heroicons/vue/24/solid";
-import { ChatBubbleLeftRightIcon } from "@heroicons/vue/20/solid";
-import chatService from "@/services/chatService";
-import { useChannelsStore } from "@/store/channels";
+import { ChatBubbleLeftRightIcon, EllipsisVerticalIcon } from "@heroicons/vue/20/solid";
 import { useChatNavigation } from "@/composables/chat/useChatNavigation";
 
-const channelsStore = useChannelsStore();
 const {
     route,
     dmsUnreadCount,
     directMessages,
     unreadByChannel,
     openChannel,
+    openDirectMessageWith,
+    closeDirectMessage,
     getDirectChannelUser,
     getChannelName,
 } = useChatNavigation();
@@ -105,13 +146,7 @@ const {
 const messageDialog = ref(false);
 
 function createDM(data) {
-    chatService.createChannel(data).then((response) => {
-        const channel = response.data;
-
-        channelsStore.setChannels([channel]);
-        openChannel(channel);
-    });
-
     messageDialog.value = false;
+    openDirectMessageWith(data.user, data.name);
 }
 </script>

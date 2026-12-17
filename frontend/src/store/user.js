@@ -131,6 +131,13 @@ export const useUserStore = defineStore("user", {
             return language?.value || null;
         },
 
+        isDirectChannelHidden: (state) => (channelId) => {
+            const rows = state.preferences?.DirectChannelShow ?? [];
+            const row = rows.find((item) => item.name === channelId);
+
+            return row?.value === "false";
+        },
+
         getUserStatus: (state) => (userId) => {
             let status = state.statuses.find((status) => status.user_id === userId);
 
@@ -324,6 +331,24 @@ export const useUserStore = defineStore("user", {
 
         setPreferences(preferences) {
             this.preferences = preferences;
+        },
+
+        setDirectChannelShown(channelId, shown) {
+            if (!this.preferences) {
+                this.preferences = {};
+            }
+
+            const others = (this.preferences.DirectChannelShow ?? []).filter(
+                (item) => item.name !== channelId,
+            );
+            const row = {
+                user_id: this.user?.id,
+                category: "direct_channel_show",
+                name: channelId,
+                value: String(shown),
+            };
+
+            this.preferences.DirectChannelShow = [...others, row];
         },
 
         setPhoto(userId, newPhotoId) {

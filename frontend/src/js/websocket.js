@@ -445,6 +445,18 @@ function handlePost(msg) {
 
     let channel = channelsStore.getChannelById(msg.data.post.channel_id);
 
+    if (!channel) {
+        addNewChannelFromPost(msg, message, data);
+
+        return;
+    }
+
+    channel.last_post = msg.data.post.created;
+
+    if (channel.type == channelTypes.Direct) {
+        userStore.setDirectChannelShown(channel.id, true);
+    }
+
     if (
         route.name == "messages" &&
         getCurrentChannel(route.params.chatId).id == msg.data.post.channel_id
@@ -515,6 +527,26 @@ function handlePost(msg) {
             channelsStore.setLastPost(msg.data.post.channel_id);
         }
     }
+}
+
+// The first message in a DM someone else started is how this client learns the DM exists.
+function addNewChannelFromPost(msg, message, data) {
+    chatService.getChannels().then((response) => {
+        channelsStore.setChannels(response.data);
+
+        const channel = channelsStore.getChannelById(msg.data.post.channel_id);
+        const fromSomeoneElse = userStore.user?.id != msg.data.post.user_id;
+
+        if (channel?.type != channelTypes.Direct) {
+            return;
+        }
+
+        userStore.setDirectChannelShown(channel.id, true);
+
+        if (fromSomeoneElse) {
+            sendDesktopNotification(msg.data.app, message, data);
+        }
+    });
 }
 
 function handlePostUpdate(msg) {
