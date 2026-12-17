@@ -31,11 +31,12 @@ export const useChannelsStore = defineStore("channels", {
             return state.typing.filter((user) => user.channel === id);
         },
 
-        getTotalUnreadPosts: (state) => (userId) => {
+        getTotalUnreadPosts: (state) => (userId, skip) => {
             let totalUnread = 0;
 
             state.channels.forEach((channel) => {
                 if (channel.deleted) return;
+                if (skip?.(channel)) return;
 
                 channel.channel_members.forEach((member) => {
                     if (member.user_id === userId) {

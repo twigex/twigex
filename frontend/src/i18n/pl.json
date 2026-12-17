@@ -232,6 +232,7 @@
     "channels.navigation.direct_messages": "Wiadomości bezpośrednie",
     "channels.navigation.archived": "Zarchiwizowane kanały",
     "channels.navigation.no_direct_messages": "Brak wiadomości bezpośrednich",
+    "channels.navigation.close_conversation": "Zamknij rozmowę",
     "channels.navigation.add_channels": "Dodaj kanały",
     "channels.navigation.menu.create_channel": "Utwórz kanał",
     "channels.navigation.menu.browse_channels": "Przeglądaj kanały",

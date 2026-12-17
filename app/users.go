@@ -261,8 +261,18 @@ func (a *App) GetMyPreferences(user model.User) (*model.Preferences, *model.AppE
 		return nil, model.NewAppError("user.preferences_failed", http.StatusInternalServerError)
 	}
 
+	directChannelShow, err := a.Store.Preferences.GetForUser(user.ID, model.PreferencesCategoryDirectChannelShow)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve direct channel preferences",
+			"user_id", user.ID,
+			"error", err,
+		)
+		return nil, model.NewAppError("user.preferences_failed", http.StatusInternalServerError)
+	}
+
 	s := model.Preferences{
-		DisplaySettings: display,
+		DisplaySettings:   display,
+		DirectChannelShow: directChannelShow,
 	}
 
 	if len(notifications) == 0 {

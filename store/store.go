@@ -393,6 +393,7 @@ type PreferencesStore interface {
 	GetForUser(userID, category string) ([]model.Preference, error)
 	GetNotifications(userID, category string) ([]model.Preference, error)
 	Update(preferences []model.Preference) error
+	DeleteForUsers(category, name string, userIDs []string) error
 }
 
 type SystemSettingsStore interface {

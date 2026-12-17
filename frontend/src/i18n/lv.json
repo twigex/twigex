@@ -232,6 +232,7 @@
     "channels.navigation.direct_messages": "Tiešās ziņas",
     "channels.navigation.archived": "Arhivētie kanāli",
     "channels.navigation.no_direct_messages": "Vēl nav tiešo ziņu",
+    "channels.navigation.close_conversation": "Aizvērt sarunu",
     "channels.navigation.add_channels": "Pievienot kanālus",
     "channels.navigation.menu.create_channel": "Izveidot kanālu",
     "channels.navigation.menu.browse_channels": "Pārlūkot kanālus",

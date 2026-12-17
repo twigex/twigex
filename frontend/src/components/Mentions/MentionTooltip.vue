@@ -75,10 +75,8 @@ import { useRouter } from "vue-router";
 import UserAvatar from "@/components/UserAvatar.vue";
 import { PaperAirplaneIcon, PencilIcon, XMarkIcon } from "@heroicons/vue/24/outline";
 import { useUserStore } from "@/store/user";
-import { useChannelsStore } from "@/store/channels";
-import { channelTypes } from "@/constants/channels";
 import useDateOperations from "@/composables/useDateOperations";
-import chatService from "@/services/chatService";
+import { useChatNavigation } from "@/composables/chat/useChatNavigation";
 
 const props = defineProps({
     open: { type: Boolean, default: false },
@@ -90,55 +88,15 @@ const { getLastActivity } = useDateOperations();
 
 const panel = ref(null);
 const userStore = useUserStore();
-const channelsStore = useChannelsStore();
 const router = useRouter();
+const { openDirectMessageWith } = useChatNavigation();
 
 function close() {
     emit("close");
 }
 
 function onSendMessage() {
-    for (let i = 0; i < channelsStore.channels.length; i++) {
-        if (channelsStore.channels[i].type === channelTypes.Direct) {
-            //If channel has you and user, open it
-            const members = channelsStore.channels[i].channel_members;
-
-            let me = members.find((m) => m.user_id === userStore.user.id);
-            let him = members.find((m) => m.user_id === props.user.id);
-
-            if (me && him) {
-                channelsStore.setCurrentChannel(channelsStore.channels[i]);
-
-                router.push({
-                    name: "chat",
-                    params: { chatId: channelsStore.channels[i].id },
-                });
-
-                close();
-
-                return;
-            }
-        }
-    }
-
-    //Create new DM channel
-    chatService
-        .createChannel({
-            type: "direct",
-            name: props.user.name + props.user.email,
-            description: "",
-            user: props.user.id,
-        })
-        .then((response) => {
-            channelsStore.setChannels([response.data]);
-            channelsStore.setCurrentChannel(response.data);
-
-            router.push({
-                name: "chat",
-                params: { chatId: response.data.id },
-            });
-        });
-
+    openDirectMessageWith(props.user.id, props.user.name + props.user.email);
     close();
 }
 

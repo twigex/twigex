@@ -84,7 +84,10 @@ export function useSections() {
             return 0;
         }
 
-        return channelsStore.getTotalUnreadPosts(userStore.user.id);
+        const isClosedConversation = (channel) =>
+            channel.type === "D" && userStore.isDirectChannelHidden(channel.id);
+
+        return channelsStore.getTotalUnreadPosts(userStore.user.id, isClosedConversation);
     });
 
     function isActive(item) {

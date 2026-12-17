@@ -39,6 +39,11 @@ type Channel struct {
 	DeletedAt      int64           `json:"deleted"`
 }
 
+// DirectMemberIDs reads the two members of a direct channel from its name.
+func (c *Channel) DirectMemberIDs() []string {
+	return strings.Split(c.Name, "__")
+}
+
 func (c *Channel) Patch(patch ChannelPatch) {
 	if patch.DisplayName != nil {
 		c.DisplayName = *patch.DisplayName
