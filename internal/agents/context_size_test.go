@@ -133,6 +133,57 @@ func TestAnthropicReportsMaxInputTokens(t *testing.T) {
 	}
 }
 
+func TestOpenRouterReadsOneModelAndFallsBackToTheList(t *testing.T) {
+	routes := map[string]contextServerRoute{
+		"/api/v1/model/anthropic/claude-sonnet-5.5": {http.MethodGet, `{"data":{"id":"anthropic/claude-sonnet-5.5","top_provider":{"max_completion_tokens":64000}}}`},
+		"/api/v1/models": {http.MethodGet, `{"data":[{"id":"anthropic/claude-sonnet-5.5","top_provider":{"max_completion_tokens":1}},{"id":"open/model:free","top_provider":{"max_completion_tokens":4096}}]}`},
+	}
+	server := contextServer(t, routes, nil)
+
+	cases := []struct {
+		model string
+		want  int
+	}{
+		{"anthropic/claude-sonnet-5.5", 64000},
+		{"open/model:free", 4096},
+		{"missing/model", 0},
+	}
+
+	for _, c := range cases {
+		tokens, err := LookupOutputTokens(context.Background(), ProviderKindOpenRouter, server.URL+"/api/v1", "key", c.model)
+		if err != nil || tokens != c.want {
+			t.Errorf("%s: want %d, got %d (%v)", c.model, c.want, tokens, err)
+		}
+	}
+}
+
+func TestProvidersReportTheMostAModelCanWrite(t *testing.T) {
+	routes := map[string]contextServerRoute{
+		"/v1/models/claude-sonnet-5-5": {http.MethodGet, `{"id":"claude-sonnet-5-5","type":"model","max_input_tokens":1000000,"max_tokens":128000}`},
+		"/api/v1/models":               {http.MethodGet, `{"data":[{"id":"open/model","top_provider":{"max_completion_tokens":null}},{"id":"anthropic/claude-sonnet-5.5","top_provider":{"max_completion_tokens":64000}}]}`},
+	}
+	server := contextServer(t, routes, nil)
+
+	cases := []struct {
+		kind    string
+		baseURL string
+		model   string
+		want    int
+	}{
+		{ProviderKindAnthropic, server.URL + "/", "claude-sonnet-5-5", 128000},
+		{ProviderKindOpenRouter, server.URL + "/api/v1", "anthropic/claude-sonnet-5.5", 64000},
+		{ProviderKindOpenRouter, server.URL + "/api/v1", "open/model", 0},
+		{ProviderKindOpenAI, "http://127.0.0.1:1", "gpt-5", 0},
+	}
+
+	for _, c := range cases {
+		tokens, err := LookupOutputTokens(context.Background(), c.kind, c.baseURL, "key", c.model)
+		if err != nil || tokens != c.want {
+			t.Errorf("%s %s: want %d, got %d (%v)", c.kind, c.model, c.want, tokens, err)
+		}
+	}
+}
+
 func TestOpenAIReportsNoContextSize(t *testing.T) {
 	tokens, err := LookupContextTokens(context.Background(), ProviderKindOpenAI, "http://127.0.0.1:1", "key", "gpt-5")
 	if err != nil || tokens != 0 {

@@ -2574,6 +2574,7 @@
     "agents.reply.failed": "Agent nie mógł dokończyć odpowiedzi.",
     "agents.reply.timeout": "Agent działał zbyt długo i się zatrzymał.",
     "agents.reply.step_limit": "Agent wykonał zbyt wiele kroków i się zatrzymał.",
+    "agents.reply.repeated_call": "Agent powtarzał krok, który się nie udał, więc się zatrzymał. Spróbuj zapytać innymi słowami.",
     "agents.reply.token_limit": "Agent osiągnął limit tokenów i się zatrzymał.",
     "agents.reply.answer_cut": "Odpowiedź agenta była zbyt długa i została ucięta.",
     "agents.reply.summary_failed": "Nie udało się podsumować rozmowy.",

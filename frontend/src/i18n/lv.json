@@ -2574,6 +2574,7 @@
     "agents.reply.failed": "Aģents nevarēja pabeigt atbildi.",
     "agents.reply.timeout": "Aģents strādāja pārāk ilgi un apstājās.",
     "agents.reply.step_limit": "Aģents izmantoja pārāk daudz soļu un apstājās.",
+    "agents.reply.repeated_call": "Aģents atkārtoja soli, kas neizdevās, tāpēc apstājās. Pamēģiniet pajautāt citiem vārdiem.",
     "agents.reply.token_limit": "Aģents sasniedza tokenu limitu un apstājās.",
     "agents.reply.answer_cut": "Aģenta atbilde bija pārāk gara un tika nogriezta.",
     "agents.reply.summary_failed": "Sarunu neizdevās apkopot.",

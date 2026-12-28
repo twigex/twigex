@@ -2574,6 +2574,7 @@
     "agents.reply.failed": "The agent could not finish its reply.",
     "agents.reply.timeout": "The agent took too long and stopped.",
     "agents.reply.step_limit": "The agent used too many steps and stopped.",
+    "agents.reply.repeated_call": "The agent kept repeating a step that failed, so it stopped. Try asking in other words.",
     "agents.reply.token_limit": "The agent reached its token limit and stopped.",
     "agents.reply.answer_cut": "The agent's answer was too long and was cut off.",
     "agents.reply.summary_failed": "The conversation could not be summarized.",

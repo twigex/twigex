@@ -18,10 +18,11 @@ import (
 )
 
 var (
-	ErrStepLimit   = errors.New("the reply used too many steps")
-	ErrTokenLimit  = errors.New("the reply used too many tokens")
-	ErrAnswerCut   = errors.New("the answer was longer than the model may write at once")
-	ErrContextFull = errors.New("the conversation is longer than the model can read")
+	ErrStepLimit    = errors.New("the reply used too many steps")
+	ErrTokenLimit   = errors.New("the reply used too many tokens")
+	ErrAnswerCut    = errors.New("the answer was longer than the model may write at once")
+	ErrContextFull  = errors.New("the conversation is longer than the model can read")
+	ErrRepeatedCall = errors.New("the model kept sending a call that failed")
 )
 
 // A request may fill this share of the model's context; the rest is left for
@@ -29,6 +30,18 @@ var (
 const requestContextShare = 0.8
 
 const cutToolCallText = "Your answer was cut off before this call was complete, so it was not run. Make the call again with shorter input."
+
+const continueCutAnswerText = "Your answer was cut off because it was too long. Continue exactly where it stopped, without repeating anything."
+
+const maxAnswerContinuations = 2
+
+// A model may write up to this much in one answer, so a long answer still
+// arrives well within the reply's time limit.
+const maxOutputTokens = 32_000
+
+// The part of the model's context an answer may fill. The request itself may
+// fill the rest; see requestContextShare.
+const outputContextShare = 5
 
 type Limits struct {
 	MaxSteps  int
@@ -49,6 +62,10 @@ type ReplyRequest struct {
 	// ContextTokens is how many tokens the model can read at once. 0 leaves
 	// the requests unchecked.
 	ContextTokens int
+
+	// ModelOutputTokens is the most the model can write in one answer. 0 when
+	// the provider does not say.
+	ModelOutputTokens int
 
 	NeedsApproval func(toolName string) bool
 }
@@ -111,6 +128,12 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 		onEvent(ReplyEvent{Type: EventText, Text: text})
 	}
 
+	outputTokens := replyOutputTokens(request)
+
+	// A cut answer and its continuations are saved as one message.
+	continuations := 0
+	continuedMessage := -1
+
 	for step := 0; step < request.Limits.MaxSteps; step++ {
 		if result.TokenUsage.Total() >= request.Limits.MaxTokens {
 			return failReply(result, ErrTokenLimit, onEvent)
@@ -122,6 +145,8 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 			Messages:     messages,
 			Tools:        toolDefinitions,
 			CacheKey:     request.ThreadID,
+
+			MaxOutputTokens: outputTokens,
 		}
 
 		providerRequest, fits := fitRequest(request.ThreadID, providerRequest, request.ContextTokens, sizeCorrection)
@@ -147,8 +172,10 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 		hasToolCalls := len(providerReply.ToolCalls) > 0
 		answerCut := providerReply.FinishReason == FinishedTokenLimit
 
+		storedAnswer := providerReply.Text != "" || hasToolCalls
+
 		// Providers refuse a history that holds an empty agent message.
-		if providerReply.Text != "" || hasToolCalls {
+		if storedAnswer {
 			agentMessage := Message{
 				Role:       RoleAgent,
 				Text:       providerReply.Text,
@@ -157,17 +184,45 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 			}
 
 			messages = append(messages, agentMessage)
-			result.NewMessages = append(result.NewMessages, agentMessage)
+
+			if continuedMessage >= 0 {
+				result.NewMessages[continuedMessage] = joinedAnswer(result.NewMessages[continuedMessage], agentMessage)
+			}
+
+			if continuedMessage < 0 {
+				result.NewMessages = append(result.NewMessages, agentMessage)
+			}
+		}
+
+		continuedMessage = -1
+
+		// The limit is for each answer, not for the whole reply.
+		if !answerCut {
+			continuations = 0
 		}
 
 		if answerCut && !hasToolCalls {
-			return failReply(result, ErrAnswerCut, onEvent)
+			// Only an answer saved in this step can be continued; otherwise the
+			// next answer would be joined to whatever message came before it.
+			if continuations == maxAnswerContinuations || !storedAnswer {
+				return failReply(result, ErrAnswerCut, onEvent)
+			}
+
+			continuations++
+			continuedMessage = len(result.NewMessages) - 1
+
+			// Sent to the model only: the saved answer reads as one.
+			messages = append(messages, Message{Role: RoleUser, Text: continueCutAnswerText})
+
+			continue
 		}
 
 		if !hasToolCalls {
 			onEvent(ReplyEvent{Type: EventReplyFinished})
 			return result, nil
 		}
+
+		keepsRepeating := false
 
 		for _, toolCall := range providerReply.ToolCalls {
 			// The input of a call in a cut-off answer may be incomplete.
@@ -180,20 +235,26 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 				continue
 			}
 
+			// Checked before the input, or a call refused for its input would
+			// get the same refusal on every repeat.
+			repeat, failures, isRepeat := refuseRepeatedFailure(messages, toolCall)
+			if isRepeat {
+				messages = append(messages, repeat)
+				result.NewMessages = append(result.NewMessages, repeat)
+
+				if failures >= stopAfterFailuresOfOneCall {
+					keepsRepeating = true
+				}
+
+				continue
+			}
+
 			// A call that could not run is answered at once, so nobody is
 			// asked to approve it.
 			refusal, refused := refuseToolCall(toolsByName, toolCall)
 			if refused {
 				messages = append(messages, refusal)
 				result.NewMessages = append(result.NewMessages, refusal)
-
-				continue
-			}
-
-			repeat, isRepeat := refuseRepeatedFailure(messages, toolCall)
-			if isRepeat {
-				messages = append(messages, repeat)
-				result.NewMessages = append(result.NewMessages, repeat)
 
 				continue
 			}
@@ -213,6 +274,18 @@ func WriteReply(ctx context.Context, request ReplyRequest, onEvent func(event Re
 
 			messages = append(messages, toolResult)
 			result.NewMessages = append(result.NewMessages, toolResult)
+		}
+
+		if keepsRepeating {
+			// A call waiting for approval in the same step never runs, so it
+			// is answered here; otherwise it would later read as possibly done.
+			for _, waiting := range result.WaitingToolCalls {
+				result.NewMessages = append(result.NewMessages, toolError(waiting, notRunAfterRepeatsText))
+			}
+
+			result.WaitingToolCalls = nil
+
+			return failReply(result, ErrRepeatedCall, onEvent)
 		}
 
 		if len(result.WaitingToolCalls) > 0 {
@@ -298,6 +371,29 @@ func (r ReplyRequest) needsApproval(toolName string) bool {
 	return r.NeedsApproval(toolName)
 }
 
+// replyOutputTokens is the model's own limit, kept within maxOutputTokens and
+// a fifth of the context. A model that does not report one gets the
+// provider's default.
+func replyOutputTokens(request ReplyRequest) int {
+	tokens := min(request.ModelOutputTokens, maxOutputTokens)
+
+	if request.ContextTokens > 0 {
+		tokens = min(tokens, request.ContextTokens/outputContextShare)
+	}
+
+	return max(tokens, 0)
+}
+
+func joinedAnswer(first Message, second Message) Message {
+	joined := first
+
+	joined.Text = first.Text + second.Text
+	joined.ToolCalls = second.ToolCalls
+	joined.TokenUsage = first.TokenUsage.add(second.TokenUsage)
+
+	return joined
+}
+
 // RunToolCall runs one call the model made, with the same input checks as
 // during a reply. It is used for a call the user has just approved.
 // refuseToolCall answers a call for a tool the agent does not have, or with
@@ -318,19 +414,22 @@ func refuseToolCall(toolsByName map[string]Tool, toolCall ToolCall) (Message, bo
 
 // A model sometimes sends a call that failed again and again, unchanged,
 // until the step limit ends the reply; one test run sent the same empty
-// update 43 times, each waiting for approval.
+// update 43 times, each waiting for approval. A model that also ignores the
+// refusal has its reply ended.
 const (
-	maxFailuresOfOneCall = 2
-	repeatedFailureText  = "This exact call already failed %d times, so it was not run again. Do not send it again: tell the user what failed and why, and ask how to go on."
+	maxFailuresOfOneCall       = 2
+	stopAfterFailuresOfOneCall = 4
+	repeatedFailureText        = "This exact call already failed %d times, so it was not run again. Do not send it again: tell the user what failed and why, and ask how to go on."
+	notRunAfterRepeatsText     = "This call was not run, as the reply was ended for repeating a failed call."
 )
 
-func refuseRepeatedFailure(messages []Message, toolCall ToolCall) (Message, bool) {
+func refuseRepeatedFailure(messages []Message, toolCall ToolCall) (Message, int, bool) {
 	failures := countFailures(messages, toolCall)
 	if failures < maxFailuresOfOneCall {
-		return Message{}, false
+		return Message{}, failures, false
 	}
 
-	return toolError(toolCall, fmt.Sprintf(repeatedFailureText, failures)), true
+	return toolError(toolCall, fmt.Sprintf(repeatedFailureText, failures)), failures, true
 }
 
 // countFailures counts the earlier calls to the same tool with the same
@@ -365,7 +464,12 @@ func countFailures(messages []Message, toolCall ToolCall) int {
 
 func messagesSinceUser(messages []Message) []Message {
 	for position := len(messages) - 1; position >= 0; position-- {
-		if messages[position].Role == RoleUser {
+		message := messages[position]
+
+		// The request to continue a cut answer comes from us, not the user.
+		isContinueRequest := message.Text == continueCutAnswerText
+
+		if message.Role == RoleUser && !isContinueRequest {
 			return messages[position:]
 		}
 	}

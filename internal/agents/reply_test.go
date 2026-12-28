@@ -152,8 +152,38 @@ func TestWriteReplyRejectsUnknownToolInputField(t *testing.T) {
 	}
 
 	toolResult := result.NewMessages[1]
-	if !toolResult.IsError {
-		t.Errorf("want an error result, got %+v", toolResult)
+	if !toolResult.IsError || !strings.Contains(toolResult.Text, "Allowed fields: text") {
+		t.Errorf("want an error result naming the allowed fields, got %+v", toolResult)
+	}
+}
+
+func TestWriteReplyEndsWhenTheModelKeepsSendingARefusedCall(t *testing.T) {
+	replies := []ProviderReply{}
+
+	for number := range 6 {
+		reply := echoCall(`{"text":"hi","request_id":"0"}`)
+		reply.ToolCalls[0].ID = fmt.Sprintf("call-%d", number)
+
+		replies = append(replies, reply)
+	}
+
+	provider := &TestProvider{Replies: replies}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, &echoTool{}), func(ReplyEvent) {})
+	if !errors.Is(err, ErrRepeatedCall) {
+		t.Fatalf("want the reply ended for repeating, got %v", err)
+	}
+
+	texts := []string{}
+
+	for _, message := range result.NewMessages {
+		if message.Role == RoleToolResult {
+			texts = append(texts, message.Text)
+		}
+	}
+
+	if len(texts) != 5 || !strings.Contains(texts[2], "already failed 2 times") {
+		t.Errorf("want two refusals, then repeats refused until the reply ends, got %q", texts)
 	}
 }
 
@@ -363,17 +393,85 @@ func TestWriteReplyKeepsNoEmptyAnswer(t *testing.T) {
 	}
 }
 
-func TestWriteReplyFailsWhenTheAnswerIsCut(t *testing.T) {
-	cutAnswer := ProviderReply{Text: "The first half", FinishReason: FinishedTokenLimit}
-	provider := &TestProvider{Replies: []ProviderReply{cutAnswer}}
+func TestWriteReplyContinuesACutAnswer(t *testing.T) {
+	cutAnswer := ProviderReply{Text: "The first half, ", FinishReason: FinishedTokenLimit}
+	provider := &TestProvider{Replies: []ProviderReply{cutAnswer, answer("the second half.")}}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, &echoTool{}), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	if len(result.NewMessages) != 1 || result.NewMessages[0].Text != "The first half, the second half." {
+		t.Errorf("want one joined answer saved, got %+v", result.NewMessages)
+	}
+
+	sent := provider.Requests[1].Messages
+	lastSent := sent[len(sent)-1]
+
+	if lastSent.Role != RoleUser || lastSent.Text != continueCutAnswerText {
+		t.Errorf("want the model asked to go on, got %+v", lastSent)
+	}
+}
+
+func TestWriteReplyDoesNotJoinAnAnswerToAToolResult(t *testing.T) {
+	emptyCut := ProviderReply{FinishReason: FinishedTokenLimit}
+	provider := &TestProvider{Replies: []ProviderReply{echoCall(`{"text":"hi"}`), emptyCut, answer("Done")}}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, &echoTool{}), func(ReplyEvent) {})
+	if !errors.Is(err, ErrAnswerCut) {
+		t.Fatalf("want ErrAnswerCut for a step cut before any text, got %v", err)
+	}
+
+	for _, message := range result.NewMessages {
+		if message.Role == RoleToolResult && len(message.ToolCalls) > 0 {
+			t.Errorf("want no answer joined to a tool result, got %+v", message)
+		}
+	}
+}
+
+func TestWriteReplyFailsWhenTheAnswerIsCutAgainAndAgain(t *testing.T) {
+	cutAnswer := ProviderReply{Text: "More ", FinishReason: FinishedTokenLimit}
+	provider := &TestProvider{Replies: []ProviderReply{cutAnswer, cutAnswer, cutAnswer}}
 
 	result, err := WriteReply(context.Background(), testRequest(provider, &echoTool{}), func(ReplyEvent) {})
 	if !errors.Is(err, ErrAnswerCut) {
 		t.Fatalf("want ErrAnswerCut, got %v", err)
 	}
 
-	if len(result.NewMessages) != 1 || result.NewMessages[0].Text != "The first half" {
-		t.Errorf("want the cut text kept, got %+v", result.NewMessages)
+	if len(result.NewMessages) != 1 || result.NewMessages[0].Text != "More More More " {
+		t.Errorf("want the cut text kept as one answer, got %+v", result.NewMessages)
+	}
+}
+
+func TestWriteReplyAsksForTheModelsOwnOutputLimit(t *testing.T) {
+	cases := []struct {
+		name          string
+		modelTokens   int
+		contextTokens int
+		want          int
+	}{
+		{"unknown", 0, 200_000, 0},
+		{"small model", 8192, 200_000, 8192},
+		{"large model", 128_000, 1_000_000, maxOutputTokens},
+		{"small context", 64_000, 40_000, 8000},
+	}
+
+	for _, c := range cases {
+		provider := &TestProvider{Replies: []ProviderReply{answer("Done")}}
+
+		request := testRequest(provider, &echoTool{})
+		request.ModelOutputTokens = c.modelTokens
+		request.ContextTokens = c.contextTokens
+
+		_, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+		if err != nil {
+			t.Fatalf("%s: WriteReply: %v", c.name, err)
+		}
+
+		if provider.Requests[0].MaxOutputTokens != c.want {
+			t.Errorf("%s: want %d, got %d", c.name, c.want, provider.Requests[0].MaxOutputTokens)
+		}
 	}
 }
 
@@ -855,5 +953,78 @@ func TestWriteReplyRunsAFailedCallAgainAfterANewUserMessage(t *testing.T) {
 
 	if tool.runs != 1 {
 		t.Errorf("want the call run again after the user's new message, got %d runs", tool.runs)
+	}
+}
+
+func refusedEchoCall(number int) ProviderReply {
+	reply := echoCall(`{"text":"hi","request_id":"0"}`)
+	reply.ToolCalls[0].ID = fmt.Sprintf("call-%d", number)
+
+	return reply
+}
+
+func TestWriteReplyAnswersAWaitingCallWhenItEndsForRepeating(t *testing.T) {
+	replies := []ProviderReply{}
+
+	for number := range 5 {
+		replies = append(replies, refusedEchoCall(number))
+	}
+
+	postCall := ToolCall{ID: "call-post", ToolName: "post", InputJSON: `{"text":"post"}`}
+	last := &replies[len(replies)-1]
+	last.ToolCalls = append(last.ToolCalls, postCall)
+
+	request := testRequest(&TestProvider{Replies: replies}, &echoTool{})
+	request.Tools = append(request.Tools, &postTool{})
+	request.NeedsApproval = onlyPostNeedsApproval
+
+	result, err := WriteReply(context.Background(), request, func(ReplyEvent) {})
+	if !errors.Is(err, ErrRepeatedCall) {
+		t.Fatalf("want the reply ended for repeating, got %v", err)
+	}
+
+	if len(result.WaitingToolCalls) != 0 {
+		t.Errorf("want no call left waiting, got %+v", result.WaitingToolCalls)
+	}
+
+	answered := false
+
+	for _, message := range result.NewMessages {
+		if message.ToolCallID == postCall.ID && message.Text == notRunAfterRepeatsText {
+			answered = true
+		}
+	}
+
+	if !answered {
+		t.Errorf("want the waiting call answered as not run, got %+v", result.NewMessages)
+	}
+}
+
+func TestWriteReplyCountsFailuresAcrossACutAnswer(t *testing.T) {
+	cutAnswer := ProviderReply{Text: "Trying again, ", FinishReason: FinishedTokenLimit}
+
+	provider := &TestProvider{Replies: []ProviderReply{
+		refusedEchoCall(0),
+		refusedEchoCall(1),
+		cutAnswer,
+		refusedEchoCall(2),
+		answer("Done"),
+	}}
+
+	result, err := WriteReply(context.Background(), testRequest(provider, &echoTool{}), func(ReplyEvent) {})
+	if err != nil {
+		t.Fatalf("WriteReply: %v", err)
+	}
+
+	refusedAsRepeat := false
+
+	for _, message := range result.NewMessages {
+		if message.ToolCallID == "call-2" && strings.Contains(message.Text, "already failed 2 times") {
+			refusedAsRepeat = true
+		}
+	}
+
+	if !refusedAsRepeat {
+		t.Errorf("want the third call refused as a repeat, got %+v", result.NewMessages)
 	}
 }
