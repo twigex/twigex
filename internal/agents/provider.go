@@ -32,6 +32,10 @@ type ProviderRequest struct {
 	Messages     []Message
 	Tools        []ToolDefinition
 	CacheKey     string
+
+	// MaxOutputTokens is the most the model may write in one answer. 0
+	// leaves it to the provider.
+	MaxOutputTokens int
 }
 
 type ProviderReply struct {

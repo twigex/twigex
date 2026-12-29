@@ -408,3 +408,58 @@ func TestOpenAIProviderReadsCachedTokens(t *testing.T) {
 		t.Errorf("want token usage %+v, got %+v", want, reply.TokenUsage)
 	}
 }
+
+func TestProvidersSendTheOutputLimitInTheirOwnField(t *testing.T) {
+	cases := []struct {
+		kind       string
+		field      string
+		otherField string
+	}{
+		{ProviderKindOpenRouter, "max_tokens", "max_completion_tokens"},
+		{ProviderKindOpenAI, "max_completion_tokens", "max_tokens"},
+	}
+
+	for _, c := range cases {
+		recorded := recordedRequest{}
+		server := streamingServer(t, openAIStream, &recorded)
+		provider := NewOpenAIProvider(c.kind, server.URL, "test-key")
+
+		request := ProviderRequest{
+			Model:           "test-model",
+			Messages:        []Message{{Role: RoleUser, Text: "Hello"}},
+			MaxOutputTokens: 32000,
+		}
+
+		_, err := provider.StreamReply(context.Background(), request, func(string) {})
+		if err != nil {
+			t.Fatalf("%s: StreamReply: %v", c.kind, err)
+		}
+
+		_, sentOther := recorded.body[c.otherField]
+		if recorded.body[c.field] != float64(32000) || sentOther {
+			t.Errorf("%s: want only %s sent, got %v", c.kind, c.field, recorded.body)
+		}
+	}
+
+	for _, outputTokens := range []int{0, 64000} {
+		recorded := &recordedRequest{}
+		server := streamingServer(t, anthropicStream, recorded)
+		provider := NewAnthropicProvider(server.URL+"/", "test-key")
+
+		request := ProviderRequest{
+			Model:           "test-model",
+			Messages:        []Message{{Role: RoleUser, Text: "Hello"}},
+			MaxOutputTokens: outputTokens,
+		}
+
+		_, err := provider.StreamReply(context.Background(), request, func(string) {})
+		if err != nil {
+			t.Fatalf("StreamReply: %v", err)
+		}
+
+		want := float64(max(outputTokens, anthropicDefaultOutputTokens))
+		if recorded.body["max_tokens"] != want {
+			t.Errorf("want max_tokens %v, got %v", want, recorded.body["max_tokens"])
+		}
+	}
+}

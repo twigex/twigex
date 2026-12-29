@@ -50,6 +50,16 @@ func (p *OpenAIProvider) StreamReply(ctx context.Context, request ProviderReques
 
 	requestOptions := []option.RequestOption{}
 
+	// OpenRouter documents max_tokens; OpenAI replaced it with
+	// max_completion_tokens, which its reasoning models require.
+	if request.MaxOutputTokens > 0 && p.kind == ProviderKindOpenRouter {
+		requestOptions = append(requestOptions, option.WithJSONSet("max_tokens", request.MaxOutputTokens))
+	}
+
+	if request.MaxOutputTokens > 0 && p.kind != ProviderKindOpenRouter {
+		params.MaxCompletionTokens = openai.Int(int64(request.MaxOutputTokens))
+	}
+
 	// OpenRouter caches most models by itself, but Claude models only with
 	// this field, which is not part of the OpenAI API.
 	if p.kind == ProviderKindOpenRouter && isOpenRouterClaudeModel(request.Model) {

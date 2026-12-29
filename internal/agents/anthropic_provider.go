@@ -11,7 +11,9 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
-const anthropicMaxOutputTokens = 8192
+// Anthropic needs a limit with every request; this one is used when the
+// model's own is not known.
+const anthropicDefaultOutputTokens = 8192
 
 type AnthropicProvider struct {
 	client anthropic.Client
@@ -29,9 +31,14 @@ func NewAnthropicProvider(baseURL string, apiKey string) *AnthropicProvider {
 }
 
 func (p *AnthropicProvider) StreamReply(ctx context.Context, request ProviderRequest, onText func(text string)) (ProviderReply, error) {
+	maxTokens := int64(anthropicDefaultOutputTokens)
+	if request.MaxOutputTokens > 0 {
+		maxTokens = int64(request.MaxOutputTokens)
+	}
+
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(request.Model),
-		MaxTokens: anthropicMaxOutputTokens,
+		MaxTokens: maxTokens,
 		Messages:  anthropicMessages(request.Messages),
 		Tools:     anthropicTools(request.Tools),
 

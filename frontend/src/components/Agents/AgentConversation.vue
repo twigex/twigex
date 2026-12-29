@@ -235,6 +235,7 @@ const approvingAll = ref(false);
 const failureReasonKeys = {
     timeout: "agents.reply.timeout",
     step_limit: "agents.reply.step_limit",
+    repeated_call: "agents.reply.repeated_call",
     token_limit: "agents.reply.token_limit",
     answer_cut: "agents.reply.answer_cut",
     summary_failed: "agents.reply.summary_failed",

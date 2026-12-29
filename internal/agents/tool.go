@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/twigex/twigex/model"
 )
@@ -51,7 +54,7 @@ func checkInputObject(schema map[string]any, input map[string]any, path string) 
 	for name, value := range input {
 		propertySchema, known := properties[name].(map[string]any)
 		if !known {
-			return fmt.Errorf("unknown input field: %s%s", path, name)
+			return unknownFieldError(properties, path+name)
 		}
 
 		err := checkInputValue(propertySchema, value, path+name)
@@ -61,6 +64,18 @@ func checkInputObject(schema map[string]any, input map[string]any, path string) 
 	}
 
 	return nil
+}
+
+// unknownFieldError names the fields that are allowed, so the model can
+// correct the call instead of sending it again unchanged.
+func unknownFieldError(properties map[string]any, field string) error {
+	if len(properties) == 0 {
+		return fmt.Errorf("unknown input field: %s. This takes no input: send {}", field)
+	}
+
+	allowed := slices.Sorted(maps.Keys(properties))
+
+	return fmt.Errorf("unknown input field: %s. Allowed fields: %s", field, strings.Join(allowed, ", "))
 }
 
 func checkInputValue(schema map[string]any, value any, path string) error {

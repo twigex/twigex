@@ -886,7 +886,8 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 		Tools:        tools,
 		Limits:       agentLimitsLeft(limits, job.history),
 
-		ContextTokens: contextTokens,
+		ContextTokens:     contextTokens,
+		ModelOutputTokens: a.agentOutputTokens(ctx, job.provider, job.agent.Model),
 
 		NeedsApproval: a.agentToolChangesData,
 	}
@@ -981,6 +982,10 @@ func (a *App) agentReplyFailure(ctx context.Context, err error) (string, string)
 
 	if errors.Is(err, agents.ErrStepLimit) {
 		return model.AgentReplyFailed, "step_limit"
+	}
+
+	if errors.Is(err, agents.ErrRepeatedCall) {
+		return model.AgentReplyFailed, "repeated_call"
 	}
 
 	if errors.Is(err, agents.ErrTokenLimit) {
@@ -1131,6 +1136,25 @@ func (a *App) reportedAgentContextTokens(ctx context.Context, provider model.AIP
 	}
 
 	key := agentContextSizeKey(provider, modelName)
+
+	return a.reportedAgentModelTokens(ctx, provider, modelName, key, agents.LookupContextTokens)
+}
+
+// agentOutputTokens is how much the model can write in one answer, 0 when the
+// provider does not say.
+func (a *App) agentOutputTokens(ctx context.Context, provider model.AIProvider, modelName string) int {
+	if a.testAgentProvider != nil {
+		return 0
+	}
+
+	key := "output|" + agentContextSizeKey(provider, modelName)
+
+	return a.reportedAgentModelTokens(ctx, provider, modelName, key, agents.LookupOutputTokens)
+}
+
+type agentModelTokensLookup func(ctx context.Context, kind string, baseURL string, apiKey string, model string) (int, error)
+
+func (a *App) reportedAgentModelTokens(ctx context.Context, provider model.AIProvider, modelName string, key string, lookup agentModelTokensLookup) int {
 	now := time.Now()
 
 	cached, found := a.agentContextSizes.get(key, now)
@@ -1141,7 +1165,7 @@ func (a *App) reportedAgentContextTokens(ctx context.Context, provider model.AIP
 	lookupCtx, cancel := context.WithTimeout(ctx, agentContextLookupTimeout)
 	defer cancel()
 
-	tokens, err := agents.LookupContextTokens(lookupCtx, provider.Kind, provider.BaseURL, provider.APIKey, modelName)
+	tokens, err := lookup(lookupCtx, provider.Kind, provider.BaseURL, provider.APIKey, modelName)
 
 	keepFor := agentCloudContextKeep
 
@@ -1150,7 +1174,7 @@ func (a *App) reportedAgentContextTokens(ctx context.Context, provider model.AIP
 	}
 
 	if err != nil {
-		tlog.Infow("Failed to look up the context size of an agent model", "provider_id", provider.ID, "model", modelName, "error", err)
+		tlog.Infow("Failed to look up the token limits of an agent model", "provider_id", provider.ID, "model", modelName, "error", err)
 
 		tokens = 0
 		keepFor = agentFailedContextKeep
